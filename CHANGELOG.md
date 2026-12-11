@@ -1,5 +1,20 @@
 # Changelog
 
+## Etapa 6 — Troca da IA online por IA local
+**Adicionado**
+- **IA local (padrão):** provedor `local` com o modelo `Qwen/Qwen2.5-0.5B-Instruct` (Transformers + PyTorch, CPU, offline, sem chave): `Code/esg_core/ia/local.py` (`MotorHF`, `MotorLocal`, `ClienteLocal`).
+- **Formato por seções** + leitor tolerante (`Code/esg_core/ia/secoes.py`) e **perfil de prompt para modelos pequenos**; capacidade em lotes de 6.000 caracteres, *map-reduce* e seleção extrativa para textos grandes.
+- API: `POST /ia/local/carregar`; `/ia/status` com `pronto`/`local`; provedor `local` nas rotas de IA (API 1.2.0 → 1.3.0; 22 operações).
+- Dashboard: seletor da IA local (estado, carregar, aviso de tempo), **alternativa extrativa sem IA** quando o modelo falta, avisos do modelo.
+- Scripts: `Code/llm/verificar_ia_local.py` (diagnóstico com **texto real do projeto**), `baixar_modelo.py --resumo|--sentimento|--todos`.
+- Documentos: `LLM_Model_Selection.md` (seção 10), `Prompt_Engineering.md` (5.1), ADR-026 a 031; Project Charter e Data Summary Report v6; Apresentação atualizada.
+- Testes: 36 novos (`test_ia_local.py`, `test_ia_secoes.py`, `test_ia_local_fluxo.py`) — o fluxo roda sobre os textos reais coletados.
+**Alterado**
+- ⚠️ O **padrão** de `ESG_IA_PROVIDER` passou de `openai` para `local`. Provedores online continuam disponíveis e opcionais (`OPENAI_API_KEY`/`ANTHROPIC_API_KEY`); um pedido explícito de provedor online sem chave devolve erro (não há troca automática).
+- O teto de chamadas por hora vale só para provedores online. Prompts: o título é omitido quando repete o texto (manchetes). `verificar_api_online.py` e `gerar_evidencias_ia.py` ajustados.
+**Corrigido**
+- Seleção extrativa deixava de "encher" a sobra do orçamento com frases pouco relevantes.
+
 ## Etapa 5 — IA online, sumarização e dashboard final
 **Adicionado**
 - `Code/esg_core/ia/`: clientes OpenAI e Anthropic (HTTP, retentativas, adaptação de parâmetros, redação de chaves), **prompts versionados**, sumarização com **map-reduce**, perguntas e respostas (BM25 + abstenção),

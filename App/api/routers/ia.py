@@ -1,4 +1,4 @@
-"""Rotas de IA online (OpenAI/Anthropic): sumarização, perguntas e respostas e insights. A chave fica SÓ no servidor."""
+"""Rotas de IA: sumarização, perguntas e respostas e insights. IA LOCAL por padrão (sem chave, sem nuvem); OpenAI/Anthropic opcionais (chave só no servidor)."""
 from fastapi import APIRouter, Depends, Query
 
 from esg_core.ia.servico import ServicoIA, obter_servico_ia
@@ -7,7 +7,7 @@ from ..schemas_ia import (HistoricoIA, InsightsRequest, InsightsResponse, Pergun
                           SumarioResponse, SumarizarCorpusRequest, SumarizarTextoRequest)
 from ..schemas_llm import ErroResposta
 
-router = APIRouter(tags=["IA online"])
+router = APIRouter(tags=["IA (local e online)"])
 
 
 def get_servico_ia() -> ServicoIA:
@@ -18,17 +18,25 @@ def get_servico_ia() -> ServicoIA:
 ERROS_IA = {
     404: {"model": ErroResposta, "description": "Dados necessários ainda não existem (corpus, emissões) ou filtros sem resultado."},
     422: {"model": ErroResposta, "description": "Entrada inválida (texto curto/longo demais, versão de prompt ou provedor desconhecidos)."},
-    429: {"model": ErroResposta, "description": "Limite local de chamadas/hora ou limite de taxa do provedor. Veja Retry-After."},
+    429: {"model": ErroResposta, "description": "IA local ocupada (fila cheia) ou, no modo online, limite local de chamadas/hora ou de taxa do provedor. Veja Retry-After."},
     502: {"model": ErroResposta, "description": "Provedor de IA fora do ar, ou resposta do modelo inutilizável (JSON inválido/truncada/vazia)."},
-    503: {"model": ErroResposta, "description": "IA não configurada (sem chave), credencial inválida ou sem crédito no provedor."},
-    504: {"model": ErroResposta, "description": "O provedor não respondeu dentro do tempo limite."},
+    503: {"model": ErroResposta, "description": "IA local indisponível (dependências ausentes, modelo não baixado, falha ao carregar) ou, no modo online, sem chave/credencial inválida/sem crédito."},
+    504: {"model": ErroResposta, "description": "A geração (local ou online) não terminou dentro do tempo limite."},
 }
 
 
-@router.get("/ia/status", response_model=StatusIA, summary="Estado da IA online",
-            description="Provedores configurados (a chave nunca é exibida), modelos, limites, uso na última hora e versões dos prompts.")
+@router.get("/ia/status", response_model=StatusIA, summary="Estado da IA (local e online)",
+            description="Provedores (local, openai, anthropic), se estão prontos e qual modelo usam (chaves nunca são exibidas), estado da IA local "
+                        "(carregada, modelo no cache), limites, uso na última hora e versões dos prompts.")
 def status_ia(servico: ServicoIA = Depends(get_servico_ia)):
     return servico.status()
+
+
+@router.post("/ia/local/carregar", response_model=StatusIA, responses={503: ERROS_IA[503]}, summary="Carregar (aquecer) a IA local na memória",
+             description="Carrega o modelo local antes da primeira geração, para que ela não pague o tempo de carga (alguns segundos a poucos minutos). "
+                         "`forcar=true` ignora a espera após uma falha anterior. Responde 503 com a instrução do que falta (dependências ou download do modelo).")
+def carregar_ia_local(forcar: bool = Query(False), servico: ServicoIA = Depends(get_servico_ia)):
+    return servico.aquecer_local(forcar)
 
 
 @router.get("/ia/historico", response_model=HistoricoIA, summary="Histórico de auditoria das gerações com IA",
@@ -43,7 +51,8 @@ def historico_ia(limite: int = Query(50, ge=1, le=500), servico: ServicoIA = Dep
              description="Recebe um texto (relatório de sustentabilidade, artigo...) e devolve um resumo **estruturado**: resumo executivo, pontos-chave, "
                          "riscos e oportunidades, recomendações (com ODS), lacunas e fontes. Textos longos são divididos em trechos e resumidos por "
                          "map-reduce. Todo número e citação do resumo é **verificado automaticamente** contra o texto original (`fidelidade`). "
-                         "Também devolve um resumo extrativo sem IA para comparação. ⚠️ O texto é enviado ao provedor de IA escolhido.")
+                         "Também devolve um resumo extrativo sem IA para comparação. Na **IA local** (padrão) o texto não sai do computador e textos muito grandes são antes "
+                         "reduzidos às frases mais representativas; nos provedores **online** o texto é enviado ao provedor escolhido.")
 def sumarizar_texto(req: SumarizarTextoRequest, servico: ServicoIA = Depends(get_servico_ia)):
     return servico.sumarizar_texto(req.texto, req.objetivo, req.nivel, req.titulo, req.provedor, req.versao_prompt, req.usar_cache)
 

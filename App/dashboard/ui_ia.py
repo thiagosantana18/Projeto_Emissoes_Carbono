@@ -1,4 +1,4 @@
-"""Componentes de interface compartilhados pelas páginas de IA: erros, seletor de provedor e exibição de resultados estruturados."""
+"""Componentes de interface compartilhados pelas páginas de IA (local e online): erros, seletor, alternativa sem IA e exibição de resultados."""
 from __future__ import annotations
 
 import json
@@ -22,8 +22,8 @@ def mostrar_erro(exc: Exception) -> None:
     if not isinstance(exc, api_client.ApiErro):
         st.error(f"Erro inesperado: {type(exc).__name__}: {exc}")
         return
-    titulos = {404: "Dados indisponíveis", 422: "Entrada inválida", 429: "Limite atingido", 500: "Falha no processamento",
-               502: "Problema com o provedor de IA", 503: "Serviço indisponível", 504: "Tempo limite excedido"}
+    titulos = {404: "Dados indisponíveis", 422: "Entrada inválida", 429: "Limite atingido ou IA ocupada", 500: "Falha no processamento",
+               502: "Problema com a IA", 503: "IA indisponível", 504: "Tempo limite excedido"}
     texto = f"**{titulos.get(exc.status, 'Erro da API')}** ({exc.codigo}) — {exc.mensagem}"
     (st.warning if exc.status in (404, 429, 504) else st.error)(texto)
     for d in exc.detalhes:
@@ -35,25 +35,51 @@ def mostrar_erro(exc: Exception) -> None:
 
 
 def status_e_provedor(base: str, chave: str = "ia_provedor") -> tuple:
-    """Mostra o estado da IA online e devolve (status|None, provedor escolhido|None). None = usar o padrão do servidor."""
+    """Mostra o estado da IA e devolve (status|None, provedor escolhido|None). None = usar o padrão do servidor (IA local)."""
     try:
         status = api_client.status_ia(base)
     except Exception as exc:  # noqa: BLE001
         mostrar_erro(exc)
         return None, None
-    configurados = [p["nome"] for p in status["provedores"] if p["configurado"]]
-    if not configurados:
-        st.warning("Nenhum provedor de IA online está configurado no servidor. Defina `OPENAI_API_KEY` (ou `ANTHROPIC_API_KEY`) no arquivo `.env` "
-                   "e reinicie a API. Respostas já geradas e guardadas em cache ainda podem ser exibidas.")
-    opcoes = [ROTULO_PADRAO] + configurados
+    por_nome = {p["nome"]: p for p in status["provedores"]}
+    loc, padrao = status.get("local") or {}, status["provedor_padrao"]
+    if padrao == "local" and not por_nome["local"]["pronto"]:
+        st.warning("A **IA local** ainda não está pronta neste computador. " + (por_nome["local"].get("detalhe") or ""))
+        st.code("pip install -r requirements-llm.txt\npython Code/llm/baixar_modelo.py --resumo      # uma vez, com internet (~1 GB)", language="bash")
+    elif padrao == "local" and not loc.get("carregado"):
+        c1, c2 = st.columns([1, 3])
+        if c1.button("⚡ Carregar a IA local"):
+            with st.spinner("Carregando o modelo na memória (pode levar de alguns segundos a poucos minutos)..."):
+                try:
+                    api_client.carregar_ia_local(base)
+                    st.rerun()
+                except Exception as exc:  # noqa: BLE001
+                    mostrar_erro(exc)
+        c2.caption("Opcional: a primeira geração também carrega o modelo, só que paga esse tempo na hora.")
+    prontos = [n for n in ("local", "openai", "anthropic") if por_nome[n]["pronto"]]
+    opcoes = [ROTULO_PADRAO] + prontos
     if st.session_state.get(chave) not in opcoes:
         st.session_state[chave] = ROTULO_PADRAO
-    escolha = st.selectbox("Provedor de IA", opcoes, key=chave,
-                           help="O padrão é definido por ESG_IA_PROVIDER no servidor. A chave nunca passa pelo navegador.")
-    modelos = {p["nome"]: p["modelo"] for p in status["provedores"]}
-    st.caption(f"Modelo: `{modelos.get(escolha if escolha != ROTULO_PADRAO else status['provedor_padrao'])}` · "
-               f"chamadas na última hora: {status['chamadas_ultima_hora']}/{int(status['limites']['max_chamadas_hora'])} · cache {'ligado' if status['cache_ativo'] else 'desligado'}")
+    escolha = st.selectbox("IA a usar", opcoes, key=chave,
+                           help="Padrão: IA local, que roda no seu computador. OpenAI/Anthropic aparecem só se houver chave no servidor.")
+    efetivo = padrao if escolha == ROTULO_PADRAO else escolha
+    if efetivo == "local":
+        st.caption(f"🖥️ IA local · modelo `{por_nome['local']['modelo']}` · **os textos não saem do seu computador** · sem custo por uso · "
+                   "um resumo leva de dezenas de segundos a alguns minutos, conforme o hardware.")
+    else:
+        st.caption(f"☁️ IA online ({efetivo}) · modelo `{por_nome[efetivo]['modelo']}` · os textos são enviados ao provedor · "
+                   f"chamadas na última hora: {status['chamadas_ultima_hora']}/{int(status['limites']['max_chamadas_hora'])}")
     return status, (None if escolha == ROTULO_PADRAO else escolha)
+
+
+def alternativa_sem_ia(texto: str) -> None:
+    """Quando a IA não está disponível: mostra o resumo extrativo (frases mais representativas), que não precisa de modelo."""
+    from esg_core.ia.sumarizacao import resumo_extrativo
+    frases = resumo_extrativo(texto, 3) if texto else []
+    if frases:
+        st.markdown("**Enquanto isso — alternativa sem IA** (frases mais representativas do texto; não é um resumo escrito por modelo):")
+        for f in frases:
+            st.markdown(f"- {f}")
 
 
 def render_fidelidade(f: Optional[dict]) -> None:
@@ -78,7 +104,7 @@ def render_uso(r: dict) -> None:
         partes.append(f"{r['tokens_entrada']} tokens de entrada / {r.get('tokens_saida')} de saída")
     if r.get("latencia_ms"):
         partes.append(f"{r['latencia_ms'] / 1000:.1f} s")
-    partes.append("♻️ resposta do cache (sem nova cobrança)" if r.get("cache") else "🆕 gerada agora")
+    partes.append("♻️ resposta do cache (sem nova geração)" if r.get("cache") else "🆕 gerada agora")
     st.caption(" · ".join(partes))
 
 
@@ -98,6 +124,8 @@ def sumario_para_markdown(r: dict) -> str:
 
 def render_sumario(r: dict) -> None:
     s = r["resumo"]
+    for aviso in r.get("avisos", []):
+        st.warning(aviso)
     st.markdown("#### Resumo executivo")
     st.info(s["resumo_executivo"])
     if s["pontos_chave"]:

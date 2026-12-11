@@ -1,18 +1,13 @@
-# Code/llm — scripts do LLM local
+# Code/llm — scripts dos modelos locais (e da IA online opcional)
 
 | Script | Função |
 |---|---|
-| `baixar_modelo.py` | baixa o modelo para `Models/hf_cache` (uma vez, com internet, ~0,5 GB) |
-| `verificar_modelo.py` | diagnóstico: dependências, cache, carga, memória, latência e 3 frases de teste (código de saída 1 se falhar) |
-| `avaliar_sentimento.py prever` | classifica as notícias do corpus → `Data/processed/sentimento_noticias.csv` |
-| `avaliar_sentimento.py avaliar` | compara com o gabarito humano (`avaliacao/sentimento_gold_template.csv`): acurácia, F1, matriz de confusão |
+| `baixar_modelo.py [--resumo\|--sentimento\|--todos]` | baixa os modelos para `Models/hf_cache` (uma vez, com internet): IA de resumos (~1 GB) e/ou sentimento (~0,5 GB) |
+| **`verificar_ia_local.py [--completo]`** | diagnóstico da **IA local de resumos**: dependências, cache, carga, memória, velocidade e um resumo de **texto real do projeto** (+ pergunta e insights com `--completo`); código de saída 1 se falhar |
+| `verificar_modelo.py` | diagnóstico do modelo de **sentimento** (carga, memória, latência, 3 frases) |
+| `avaliar_sentimento.py prever\|avaliar` | sentimento das notícias do corpus / comparação com o gabarito humano |
+| `verificar_api_online.py` | (**opcional**) uma chamada mínima ao provedor online configurado (OpenAI/Anthropic) |
 
-A lógica (serviço, configuração, erros, métricas) está em `Code/esg_core/llm/` — compartilhada com a API.
-Escolha do modelo: `Docs/Project/LLM_Model_Selection.md`. Pré-requisito: `pip install -r requirements-llm.txt`.
-
-Resumo, perguntas e respostas e insights usam IA online (ver abaixo).
-
-| `verificar_api_online.py` | uma chamada mínima ao provedor de IA online configurado (chave no `.env`): confere conexão, modelo e JSON válido |
-
-A **IA online** (sumarização, perguntas, insights) está em `Code/esg_core/ia/`; documentação em `Docs/Project/Prompt_Engineering.md`.
-Evidências com saídas reais: `python Scripts/gerar_evidencias_ia.py --comparar-prompts`.
+A lógica está em `Code/esg_core/ia/` (IA: `local.py`, provedores online, prompts, `secoes.py`, sumarização, QA, insights, fidelidade) e `Code/esg_core/llm/` (sentimento).
+Escolha dos modelos: `Docs/Project/LLM_Model_Selection.md`. Pré-requisito: `pip install -r requirements-llm.txt`.
+Evidências com saídas reais: `python Scripts/gerar_evidencias_ia.py --comparar-prompts` (IA local por padrão).

@@ -1,7 +1,7 @@
 """
 Evidências de uso real da IA: roda os casos de uso sobre os dados do projeto e produz um relatório em Markdown com as saídas,
 a verificação de fidelidade, o consumo de tokens e (opcional) a comparação entre versões de prompt.
-Executado por Scripts/gerar_evidencias_ia.py com a SUA chave; nada aqui é gerado sem chamar o provedor de verdade.
+Executado por Scripts/gerar_evidencias_ia.py com a IA configurada (local por padrão; online se houver chave); nada aqui é gerado sem chamar o modelo de verdade.
 """
 from __future__ import annotations
 
@@ -40,7 +40,8 @@ def coletar_evidencias(servico, comparar_prompts: bool = False, provedor: Option
         for v in ("sumario_v1", "sumario_v2"):
             itens.append(_tentar(f"Comparação de prompts — {v}", "comparacao", "corpus (tipo=noticia)",
                                  lambda v=v: servico.sumarizar_corpus(tipo="noticia", limite=15, provedor=provedor, versao_prompt=v)))
-    return {"gerado_em": datetime.now().strftime("%Y-%m-%d %H:%M:%S"), "status": servico.status(), "itens": itens}
+    status = servico.status()
+    return {"gerado_em": datetime.now().strftime("%Y-%m-%d %H:%M:%S"), "status": status, "provedor": provedor or status["provedor_padrao"], "itens": itens}
 
 
 def _uso(r: dict) -> str:
@@ -58,8 +59,8 @@ def _fid(f: Optional[dict]) -> str:
 def renderizar_md(ev: dict) -> str:
     st = ev["status"]
     linhas = ["# Evidências de uso da IA online", "",
-              f"> Gerado automaticamente em {ev['gerado_em']} por `Scripts/gerar_evidencias_ia.py`, com saídas **reais** do provedor "
-              f"(`{st['provedor_padrao']}`) sobre os dados do projeto. Revise antes de usar em decisões: a IA pode errar.", ""]
+              f"> Gerado automaticamente em {ev['gerado_em']} por `Scripts/gerar_evidencias_ia.py`, com saídas **reais** do modelo "
+              f"(`{ev.get('provedor', st['provedor_padrao'])}`) sobre os dados do projeto. Revise antes de usar em decisões: a IA pode errar.", ""]
     comparacao = []
     for it in ev["itens"]:
         linhas += [f"## {it['nome']}", f"*Entrada:* {it['entrada']}", ""]

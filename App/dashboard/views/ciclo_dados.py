@@ -35,7 +35,7 @@ cols = st.columns(6)
 cols[0].metric("1 · Coleta", f"{(n.get('n') or 0) + (o.get('n') or 0)} textos", help="Manchetes + trechos dos ODS coletados por scraping")
 cols[1].metric("2 · Qualidade", f"{aprovadas}/{len(lista_checks)} ✔")
 cols[2].metric("3 · Integração", f"{c.get('n') or 0} docs")
-cols[3].metric("4 · Modelagem", "3 modelos")
+cols[3].metric("4 · Modelagem", "3 modelos locais")
 cols[4].metric("5 · Insights", f"{len(hist_ia)} gerações")
 cols[5].metric("6 · Apresentação", "dashboard + API")
 
@@ -93,11 +93,15 @@ with aba4:
          "situação": (f"MAPE {prev['mape_melhor']}% no backtest; meta < 15% {'atingida' if prev['atinge_meta'] else 'não atingida'}" if prev else "dados insuficientes")},
         {"modelo": "DistilBERT multilíngue de sentimento", "tipo": "encoder pequeno (Hugging Face)", "roda": "local (CPU, offline)", "tarefa": "sentimento das manchetes",
          "situação": ("carregado" if modelo_local.get("carregado") else "não carregado") + (" · cache presente" if modelo_local.get("cache_presente") else " · cache ausente") if modelo_local else "API offline"},
-        {"modelo": "LLM online (OpenAI/Anthropic)", "tipo": "LLM generativo via API", "roda": "provedor (nuvem)", "tarefa": "resumos, perguntas, insights",
-         "situação": ("configurado: " + ", ".join(p["nome"] for p in ia_status["provedores"] if p["configurado"])) if ia_status.get("algum_configurado") else ("sem chave configurada" if ia_status else "API offline")},
+        {"modelo": f"IA local de resumos ({(ia_status.get('local') or {}).get('modelo', 'Qwen2.5-0.5B-Instruct')})", "tipo": "LLM generativo pequeno (Hugging Face)",
+         "roda": "local (CPU, offline)", "tarefa": "resumos, perguntas, insights",
+         "situação": (("carregada" if ia_status["local"].get("carregado") else "pronta (modelo no cache)" if ia_status["local"].get("pronto") else "não pronta: " + (ia_status["provedores"][0].get("detalhe") or "")) if ia_status.get("local") else "API offline")},
+        {"modelo": "LLM online (OpenAI/Anthropic) — opcional", "tipo": "LLM generativo via API", "roda": "provedor (nuvem)", "tarefa": "mesmas tarefas, com maior qualidade",
+         "situação": ("configurado: " + ", ".join(p["nome"] for p in ia_status["provedores"] if p["nome"] != "local" and p["configurado"])) if ia_status and any(p["configurado"] for p in ia_status["provedores"] if p["nome"] != "local") else ("não configurado (opcional)" if ia_status else "API offline")},
     ]), hide_index=True)
     st.markdown("**Por que três modelos?** Cada um resolve o que faz melhor, com o menor custo: um método estatístico explicável para números, um modelo pequeno local para classificar muitos textos curtos "
-                "sem custo por chamada, e um LLM online para tarefas que exigem linguagem (resumir, responder, recomendar) — sempre com prompts versionados e verificação automática.")
+                "sem custo por chamada, e um LLM generativo pequeno **local** para tarefas de linguagem (resumir, responder, recomendar) — sem enviar texto para fora e sem chave de API. "
+                "Um LLM online é opcional para quem quiser mais qualidade. Sempre com prompts versionados e verificação automática.")
 
 with aba5:
     if not hist_ia:

@@ -98,24 +98,29 @@ def status_ia(base: str) -> dict:
     return _requisitar(base, "GET", "/ia/status", timeout=8)
 
 
+def carregar_ia_local(base: str, forcar: bool = False) -> dict:
+    """Carrega o modelo local na memória (pode levar de alguns segundos a poucos minutos na primeira vez)."""
+    return _requisitar(base, "POST", "/ia/local/carregar", timeout=900, params={"forcar": str(forcar).lower()})
+
+
 def historico_ia(base: str, limite: int = 50) -> list:
     return _requisitar(base, "GET", "/ia/historico", timeout=10, params={"limite": limite})["itens"]
 
 
 def sumarizar_texto(base: str, texto: str, **kw) -> dict:
-    return _requisitar(base, "POST", "/sumarizar", timeout=300, json={"texto": texto, **{k: v for k, v in kw.items() if v is not None}})
+    return _requisitar(base, "POST", "/sumarizar", timeout=900, json={"texto": texto, **{k: v for k, v in kw.items() if v is not None}})
 
 
 def sumarizar_corpus(base: str, **kw) -> dict:
-    return _requisitar(base, "POST", "/sumarizar/corpus", timeout=300, json={k: v for k, v in kw.items() if v not in (None, "")})
+    return _requisitar(base, "POST", "/sumarizar/corpus", timeout=900, json={k: v for k, v in kw.items() if v not in (None, "")})
 
 
 def perguntar(base: str, pergunta: str, **kw) -> dict:
-    return _requisitar(base, "POST", "/perguntar", timeout=120, json={"pergunta": pergunta, **{k: v for k, v in kw.items() if v is not None}})
+    return _requisitar(base, "POST", "/perguntar", timeout=600, json={"pergunta": pergunta, **{k: v for k, v in kw.items() if v is not None}})
 
 
 def insights_emissoes(base: str, **kw) -> dict:
-    return _requisitar(base, "POST", "/insights/emissoes", timeout=300, json={k: v for k, v in kw.items() if v not in (None, "")})
+    return _requisitar(base, "POST", "/insights/emissoes", timeout=900, json={k: v for k, v in kw.items() if v not in (None, "")})
 
 
 def previsao_emissoes(base: str, horizonte: int = 6) -> dict:

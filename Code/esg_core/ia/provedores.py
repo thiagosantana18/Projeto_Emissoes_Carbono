@@ -209,6 +209,9 @@ def criar_cliente(cfg: ConfigIA, provedor: Optional[str] = None, http=None, dorm
     prov = cfg.provedor_efetivo(provedor)
     if prov not in PROVEDORES:
         raise TextoInvalidoError(f"Provedor desconhecido: {prov!r}.", sugestao="Use 'openai' ou 'anthropic'.")
+    if prov == "local":
+        from .local import ClienteLocal          # importação tardia: evita ciclo e não exige torch para os provedores online
+        return ClienteLocal(cfg)
     if not cfg.configurado(prov):
         var = "OPENAI_API_KEY" if prov == "openai" else "ANTHROPIC_API_KEY"
         raise IANaoConfiguradaError(f"Nenhuma chave configurada para o provedor '{prov}'.",

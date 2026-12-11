@@ -19,6 +19,7 @@ from . import insights as insights_mod
 from . import qa as qa_mod
 from . import sumarizacao as sum_mod
 from .config import PROVEDORES, ConfigIA, carregar_config_ia
+from . import local as local_mod
 from .controle import AuditoriaIA, CacheIA, ClienteMedido, LimiteUso
 from .errors import DadosIndisponiveisError, TextoInvalidoError
 from .prompts import OBJETIVO_PADRAO, VERSAO_INSIGHTS, VERSAO_QA, VERSAO_SUMARIO, VERSOES_SUMARIO
@@ -41,13 +42,28 @@ class ServicoIA:
     # ------------------------------------------------------------ estado
     def status(self) -> dict:
         c = self.cfg
-        provs = [{"nome": p, "configurado": c.configurado(p), "modelo": c.modelo(p),
-                  "url_personalizada": p == "openai" and c.openai_local()} for p in PROVEDORES]
+        loc = local_mod.obter_motor(c).status()
+        provs = []
+        for p in PROVEDORES:
+            if p == "local":
+                pronto = loc["pronto"]
+                detalhe = None if pronto else local_mod.obter_motor(c)._sugestao()
+            else:
+                pronto = c.configurado(p)
+                detalhe = None if pronto else "sem chave configurada (.env)"
+            provs.append({"nome": p, "configurado": c.configurado(p), "pronto": pronto, "modelo": c.modelo(p),
+                          "url_personalizada": p == "openai" and c.openai_local(), "detalhe": detalhe})
         return {"provedor_padrao": c.provedor_efetivo(), "provedores": provs, "algum_configurado": any(p["configurado"] for p in provs),
+                "algum_pronto": any(p["pronto"] for p in provs), "local": loc,
                 "cache_ativo": c.cache_ativo, "chamadas_ultima_hora": self._limite.usadas(),
                 "limites": {"max_chars_entrada": c.max_chars_entrada, "max_chamadas_hora": c.max_chamadas_hora, "max_docs": c.max_docs,
                             "max_tokens": c.max_tokens, "timeout_s": c.timeout_s},
                 "versoes_prompt": {"sumario": VERSAO_SUMARIO, "perguntas": VERSAO_QA, "insights": VERSAO_INSIGHTS}}
+
+    def aquecer_local(self, forcar: bool = False) -> dict:
+        """Carrega o modelo local na memória (para a primeira geração não pagar o tempo de carga). 503 se não for possível."""
+        local_mod.obter_motor(self.cfg).carregar(forcar)
+        return self.status()
 
     def historico(self, limite: int = 50) -> list:
         return self._auditoria.ler(limite)
@@ -65,7 +81,9 @@ class ServicoIA:
                 hit["cache"] = True
                 self._registrar(tipo, hit, n_chars)
                 return hit
-        cliente = ClienteMedido(self._fabrica(c, prov), self._limite)
+        base = self._fabrica(c, prov)
+        # teto local de chamadas só para provedores ONLINE (custo); a IA local não cobra por chamada
+        cliente = ClienteMedido(base, None if getattr(base, "provedor", prov) == "local" else self._limite)
         resultado = funcao(cliente)
         resultado["cache"] = False
         if (resultado.get("fidelidade") or {}).get("ok", True):          # não congela uma saída com números suspeitos
@@ -172,7 +190,7 @@ class ServicoIA:
         chave = [_sha(texto), foco or "", _sha(str(previsao and previsao["previsoes"])), str(sentimento), _sha(resumo_not or ""), VERSAO_INSIGHTS]
         r = self._executar("insights_emissoes", provedor, chave, lambda cli: insights_mod.gerar_insights(
             cli, ctx, foco, previsao, sentimento, resumo_not, self.cfg.max_tokens), len(texto), usar_cache)
-        r["avisos"] = avisos
+        r["avisos"] = avisos + r.get("avisos", [])
         return r
 
     @staticmethod

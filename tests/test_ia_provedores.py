@@ -169,12 +169,16 @@ class AnthropicTests(unittest.TestCase):
 
 class ConfigTests(unittest.TestCase):
     def test_fabrica(self):
-        with self.assertRaises(E.IANaoConfiguradaError) as cm:
-            criar_cliente(ConfigIA())
+        from esg_core.ia.local import ClienteLocal
+        self.assertIsInstance(criar_cliente(ConfigIA()), ClienteLocal)                 # padrão: IA local, sem chave
+        self.assertIsInstance(criar_cliente(cfg()), ClienteLocal)                      # ter chaves não muda o padrão
+        with self.assertRaises(E.IANaoConfiguradaError) as cm:                         # online sem chave: erro explícito
+            criar_cliente(ConfigIA(), "openai")
         self.assertIn("OPENAI_API_KEY", cm.exception.sugestao)
-        self.assertIsInstance(criar_cliente(ConfigIA(anthropic_chave="k")), ClienteAnthropic)    # cai no provedor configurado
+        with self.assertRaises(E.IANaoConfiguradaError):
+            criar_cliente(ConfigIA(provedor_padrao="anthropic"))                       # padrão online sem chave não cai no local às escondidas
         self.assertIsInstance(criar_cliente(cfg(), "anthropic"), ClienteAnthropic)
-        self.assertIsInstance(criar_cliente(cfg()), ClienteOpenAI)
+        self.assertIsInstance(criar_cliente(cfg(), "openai"), ClienteOpenAI)
         with self.assertRaises(E.TextoInvalidoError):
             criar_cliente(cfg(), "gemini")
 

@@ -6,7 +6,7 @@ from ui_helpers import valor_padrao
 
 st.title("💬 Pergunte aos dados")
 st.caption("Perguntas em linguagem natural sobre as **emissões**, as **notícias ESG** e os **ODS 12 e 13**. A IA responde só com o que os trechos recuperados sustentam "
-           "e cita as fontes; sem base relevante, ela diz que não sabe (e o provedor nem é chamado).")
+           "e cita as fontes; sem base relevante, ela diz que não sabe (e o modelo nem é chamado).")
 BASE = st.session_state["api_url"]
 status, provedor = status_e_provedor(BASE)
 if status is None:
@@ -27,7 +27,7 @@ if isinstance(entrada, str) and entrada.strip():
     pergunta = entrada.strip()
 
 if pergunta:
-    with st.spinner("Buscando nos dados e consultando a IA..."):
+    with st.spinner("Buscando nos dados e consultando a IA (a IA local pode levar alguns instantes)..."):
         try:
             resp = api_client.perguntar(BASE, pergunta, k=st.session_state["chat_k"], provedor=provedor)
             historico.append({"pergunta": pergunta, "resposta": resp})
@@ -46,6 +46,8 @@ for item in historico:
         st.write(r["resposta"])
         st.caption(f"{icone} confiança {r['confianca']} · " + ("fontes: " + ", ".join(r["fontes_citadas"]) if r["fontes_citadas"] else "sem fontes citadas")
                    + ("" if r["chamou_llm"] else " · nenhum trecho relevante: a IA não foi chamada"))
+        for aviso in r.get("avisos", []):
+            st.caption(f"⚠️ {aviso}")
         for lac in r["lacunas"]:
             st.caption(f"↳ lacuna: {lac}")
         if r["trechos"]:

@@ -184,14 +184,23 @@ class ServicoTests(Base):
     TEXTO = "A empresa reduziu 91% das emissões e antecipou a neutralidade para 2035. " * 4
 
     def test_status(self):
+        from unittest import mock
         s = ServicoIA(ConfigIA(), cache=CacheIA(paths.caminho_ia_cache_dir()), auditoria=AuditoriaIA(paths.caminho_ia_dir() / "h.jsonl"))
-        st = s.status()
-        self.assertFalse(st["algum_configurado"])
-        self.assertEqual([p["nome"] for p in st["provedores"]], ["openai", "anthropic"])
+        with mock.patch("esg_core.ia.local.dependencias_instaladas", return_value=False):
+            st = s.status()
+        self.assertEqual([p["nome"] for p in st["provedores"]], ["local", "openai", "anthropic"])
+        self.assertEqual(st["provedor_padrao"], "local")
+        por_nome = {p["nome"]: p for p in st["provedores"]}
+        self.assertTrue(por_nome["local"]["configurado"])                               # não exige chave...
+        self.assertFalse(por_nome["local"]["pronto"])                                   # ...mas precisa de dependências e do modelo
+        self.assertIn("requirements-llm", por_nome["local"]["detalhe"])
+        self.assertFalse(por_nome["openai"]["pronto"])
+        self.assertFalse(st["algum_pronto"])
+        self.assertEqual(st["local"]["modelo"], "Qwen/Qwen2.5-0.5B-Instruct")
         self.assertTrue(self.servico(ClienteFalso()).status()["algum_configurado"])
 
     def test_sem_chave(self):
-        s = ServicoIA(ConfigIA(), cache=CacheIA(paths.caminho_ia_cache_dir()), auditoria=AuditoriaIA(paths.caminho_ia_dir() / "h.jsonl"))
+        s = ServicoIA(ConfigIA(provedor_padrao="openai"), cache=CacheIA(paths.caminho_ia_cache_dir()), auditoria=AuditoriaIA(paths.caminho_ia_dir() / "h.jsonl"))
         with self.assertRaises(E.IANaoConfiguradaError):
             s.sumarizar_texto(self.TEXTO)
 

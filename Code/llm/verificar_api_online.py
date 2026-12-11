@@ -1,4 +1,5 @@
 """
+(OPCIONAL: só para quem usa OpenAI/Anthropic em vez da IA local.)
 Teste mínimo da IA online: faz UMA chamada pequena ao provedor configurado e confere se a resposta é um JSON válido.
 Use depois de colocar a chave no .env e sempre que a API devolver erros IA_*. Custo: uma chamada com poucos tokens.
 
@@ -17,14 +18,14 @@ from esg_core.llm.errors import ErroLLM  # noqa: E402
 
 if __name__ == "__main__":
     ap = argparse.ArgumentParser()
-    ap.add_argument("--provedor", choices=["openai", "anthropic"])
+    ap.add_argument("--provedor", choices=["openai", "anthropic"], help="padrão: o primeiro com chave no .env")
     a = ap.parse_args()
     n = carregar_dotenv()
     cfg = carregar_config_ia()
-    prov = cfg.provedor_efetivo(a.provedor)
+    prov = a.provedor or next((p for p in ("openai", "anthropic") if cfg.configurado(p)), "openai")   # o padrão do servidor é a IA local
     print(f".env: {n} variável(is) carregada(s) | provedor: {prov} | modelo: {cfg.modelo(prov)} | configurado: {'sim' if cfg.configurado(prov) else 'NÃO'}")
     try:
-        cliente = criar_cliente(cfg, a.provedor)
+        cliente = criar_cliente(cfg, prov)
         dado, respostas = chamar_json(cliente, "Responda apenas com um objeto JSON válido.", 'Responda com {"ok": true, "mensagem": "olá"}', max_tokens=cfg.max_tokens)
     except ErroLLM as exc:
         print(f"\n[FALHA] {exc.codigo}: {exc.mensagem}")

@@ -1,11 +1,13 @@
 """
-Roda a IA online sobre os dados do projeto e grava as evidências (saídas reais, fidelidade, tokens):
+Roda a IA sobre os dados do projeto e grava as evidências (saídas reais, fidelidade, tokens):
   Docs/Project/Evidencias_IA.md   e   Data/processed/ia/evidencias.json
-REQUER chave de API no .env (OPENAI_API_KEY ou ANTHROPIC_API_KEY) e internet. Gera custo no provedor (poucas chamadas).
+Usa a IA LOCAL por padrão (precisa do modelo baixado: python Code/llm/baixar_modelo.py --resumo; pode levar vários minutos em CPU).
+Com --provedor openai|anthropic usa a IA online (precisa de chave no .env; gera custo no provedor).
 
 Uso (a partir da raiz):
     python Scripts/gerar_evidencias_ia.py
-    python Scripts/gerar_evidencias_ia.py --provedor anthropic --comparar-prompts
+    python Scripts/gerar_evidencias_ia.py --comparar-prompts
+    python Scripts/gerar_evidencias_ia.py --provedor anthropic
 """
 import argparse
 import json
@@ -21,14 +23,17 @@ from esg_core.ia.servico import ServicoIA  # noqa: E402
 
 if __name__ == "__main__":
     ap = argparse.ArgumentParser()
-    ap.add_argument("--provedor", choices=["openai", "anthropic"])
+    ap.add_argument("--provedor", choices=["local", "openai", "anthropic"], help="padrão: o configurado (local)")
     ap.add_argument("--comparar-prompts", action="store_true", help="adiciona 2 chamadas comparando sumario_v1 × v2")
     a = ap.parse_args()
     carregar_dotenv()
     servico = ServicoIA()
-    if not servico.status()["algum_configurado"]:
-        sys.exit("Nenhuma chave de IA configurada. Copie .env.example para .env e defina OPENAI_API_KEY (ou ANTHROPIC_API_KEY).")
-    print("Gerando evidências (cada item é uma chamada ao provedor; respostas idênticas vêm do cache)...")
+    status = servico.status()
+    alvo = a.provedor or status["provedor_padrao"]
+    info = next(p for p in status["provedores"] if p["nome"] == alvo)
+    if not info["pronto"]:
+        sys.exit(f"A IA '{alvo}' não está pronta: {info['detalhe']}")
+    print(f"Gerando evidências com a IA '{alvo}' ({info['modelo']}); cada item é uma geração (respostas idênticas vêm do cache)...")
     ev = coletar_evidencias(servico, a.comparar_prompts, a.provedor)
     paths.caminho_ia_dir().mkdir(parents=True, exist_ok=True)
     (paths.caminho_ia_dir() / "evidencias.json").write_text(json.dumps(ev, ensure_ascii=False, indent=2), encoding="utf-8")

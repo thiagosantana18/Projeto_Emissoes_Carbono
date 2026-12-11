@@ -91,10 +91,14 @@ class AuditoriaIA:
 
 
 class ClienteMedido:
-    """Envolve um cliente de LLM: cada chamada passa pelo limite local e é contada."""
+    """Envolve um cliente de LLM: conta as chamadas e, se houver `limite`, aplica o teto local (usado só nos provedores ONLINE,
+    onde cada chamada custa dinheiro). Atributos do cliente real (formato_saida, max_chars_lote...) são repassados."""
 
-    def __init__(self, cliente, limite: LimiteUso):
+    def __init__(self, cliente, limite: Optional[LimiteUso] = None):
         self._c, self._limite, self.chamadas = cliente, limite, 0
+
+    def __getattr__(self, nome):
+        return getattr(self.__dict__["_c"], nome)
 
     @property
     def provedor(self):
@@ -105,6 +109,7 @@ class ClienteMedido:
         return self._c.modelo
 
     def gerar(self, sistema, usuario, max_tokens=None):
-        self._limite.registrar()
+        if self._limite is not None:
+            self._limite.registrar()
         self.chamadas += 1
         return self._c.gerar(sistema, usuario, max_tokens)

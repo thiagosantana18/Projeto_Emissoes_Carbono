@@ -102,10 +102,40 @@ class ApiIAtests(unittest.TestCase):
                     self.assertEqual(r.headers["Retry-After"], "9")
 
     def test_sem_chave_503(self):
-        s = ServicoIA(ConfigIA(), cache=CacheIA(paths.caminho_ia_cache_dir()), auditoria=AuditoriaIA(paths.caminho_ia_dir() / "h.jsonl"))
+        s = ServicoIA(ConfigIA(provedor_padrao="openai"), cache=CacheIA(paths.caminho_ia_cache_dir()), auditoria=AuditoriaIA(paths.caminho_ia_dir() / "h.jsonl"))
         self.app.dependency_overrides[self.dep] = lambda: s
         j = self.envelope(self.client.post("/sumarizar", json={"texto": TEXTO}), 503, "IA_NAO_CONFIGURADA")
         self.assertIn("OPENAI_API_KEY", j["sugestao"])
+
+    def test_ia_local_carregar_e_falhas(self):
+        from esg_core.ia.local import MotorLocal, SaidaGeracao, definir_motor
+        cfg = ConfigIA(local_pasta_cache=Path(self.tmp.name) / "hf")
+
+        class Impl:
+            dispositivo, falha = "cpu", None
+
+            def carregar(self):
+                if self.falha:
+                    raise self.falha
+
+            def gerar(self, m, n, t):
+                return SaidaGeracao("RESUMO: ok (p1)", 10, 5, True)
+
+        impl = Impl()
+        definir_motor(cfg, MotorLocal(cfg, impl))
+        self.addCleanup(definir_motor, cfg, None)
+        s = ServicoIA(cfg, cache=CacheIA(paths.caminho_ia_cache_dir()), auditoria=AuditoriaIA(paths.caminho_ia_dir() / "h.jsonl"))
+        self.app.dependency_overrides[self.dep] = lambda: s
+        r = self.client.post("/ia/local/carregar")
+        self.assertEqual(r.status_code, 200, r.text)
+        self.assertTrue(r.json()["local"]["carregado"])
+        r = self.client.post("/sumarizar", json={"texto": TEXTO})                      # IA local por padrão, sem chave
+        self.assertEqual((r.status_code, r.json()["provedor"], r.json()["versao_prompt"]), (200, "local", "sumario_v2-secoes"), r.text)
+        impl.falha = OSError("sem cache")
+        definir_motor(cfg, MotorLocal(cfg, impl))
+        j = self.envelope(self.client.post("/ia/local/carregar"), 503, "MODELO_INDISPONIVEL")
+        self.assertTrue(j["sugestao"])
+        self.envelope(self.client.post("/sumarizar", json={"texto": TEXTO + " outro"}), 503, "MODELO_INDISPONIVEL")
 
     def test_limite_local_429(self):
         ok = sumario("Redução de 91% (p1).", fontes=("p1",), recomendacoes=[], riscos_e_oportunidades=[])

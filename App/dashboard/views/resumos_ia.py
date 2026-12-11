@@ -3,14 +3,14 @@ import streamlit as st
 
 import api_client
 from esg_core.arquivos import extrair_texto
-from ui_helpers import noticias, valor_padrao
-from ui_ia import mostrar_erro, render_sumario, status_e_provedor
+from ui_helpers import corpus, noticias, valor_padrao
+from ui_ia import alternativa_sem_ia, mostrar_erro, render_sumario, status_e_provedor
 
 OBJETIVO = "apoiar decisões de gestores de pequenas e médias empresas sobre sustentabilidade e emissões de carbono"
 
 st.title("📝 Resumos com IA")
-st.caption("Sumarização de notícias ESG, trechos dos ODS e relatórios longos com um LLM online (OpenAI/Anthropic). "
-           "A chave fica no servidor da API. ⚠️ Os textos são enviados ao provedor escolhido.")
+st.caption("Sumarização de notícias ESG, trechos dos ODS e relatórios longos com um LLM. Por padrão roda **no seu computador** (IA local); "
+           "provedores online (OpenAI/Anthropic) são opcionais e só aparecem se houver chave no servidor.")
 BASE = st.session_state["api_url"]
 status, provedor = status_e_provedor(BASE)
 if status is None:
@@ -48,15 +48,18 @@ with aba_c:
     filtros = dict(tipo=None if st.session_state["ia_tipo"] == "Todos" else st.session_state["ia_tipo"],
                    tag=None if st.session_state["ia_tag"] == "(todas)" else st.session_state["ia_tag"], limite=st.session_state["ia_limite"])
     if st.button("Resumir documentos coletados", type="primary"):
-        with st.spinner("Gerando o resumo com a IA..."):
+        with st.spinner("Gerando o resumo com a IA (a IA local pode levar alguns minutos)..."):
             try:
                 st.session_state["resumo_ia"] = api_client.sumarizar_corpus(BASE, **filtros, **args)
             except Exception as exc:  # noqa: BLE001
                 st.session_state["resumo_ia"] = None
                 mostrar_erro(exc)
+                docs_alt = [d for d in corpus() if (filtros["tipo"] is None or d["tipo"] == filtros["tipo"])
+                            and (filtros["tag"] is None or filtros["tag"] in d.get("tags", []))][: filtros["limite"]]
+                alternativa_sem_ia(" ".join(d["texto"] if d["texto"].rstrip().endswith((".", "!", "?")) else d["texto"] + "." for d in docs_alt))
 
 with aba_t:
-    st.markdown("Cole um texto ou envie um **relatório de sustentabilidade** (PDF com texto, TXT ou MD). Textos longos são divididos em trechos e resumidos por *map-reduce*.")
+    st.markdown("Cole um texto ou envie um **relatório de sustentabilidade** (PDF com texto, TXT ou MD). Textos longos são divididos em trechos e resumidos por *map-reduce* (na IA local, textos muito grandes são antes reduzidos às frases mais representativas).")
     arquivo = st.file_uploader("Arquivo", type=["pdf", "txt", "md"], key="ia_arquivo")
     texto, titulo = "", None
     if arquivo is not None:
@@ -77,16 +80,17 @@ with aba_t:
         if len(texto) > limite_chars:
             st.warning("O texto excede o limite do servidor; a API vai recusar. Envie uma parte menor ou aumente ESG_IA_MAX_CHARS.")
     if st.button("Resumir texto", type="primary", disabled=not texto.strip()):
-        with st.spinner("Gerando o resumo com a IA..."):
+        with st.spinner("Gerando o resumo com a IA (relatórios longos na IA local podem levar alguns minutos)..."):
             try:
                 st.session_state["resumo_ia"] = api_client.sumarizar_texto(BASE, texto, titulo=titulo, **args)
             except Exception as exc:  # noqa: BLE001
                 st.session_state["resumo_ia"] = None
                 mostrar_erro(exc)
+                alternativa_sem_ia(texto)
 
 with aba_cmp:
     st.markdown("**Engenharia de prompts na prática:** roda os mesmos documentos com o prompt **v1** (instrução mínima) e **v2** (estruturado, ancorado, com citações) "
-                "e compara. Usa os filtros da aba *Documentos coletados* e faz **2 chamadas** ao provedor.")
+                "e compara. Usa os filtros da aba *Documentos coletados* e faz **2 gerações**. Na IA local o prompt v2 usa o formato por seções (adaptado a modelos pequenos).")
     if st.button("Comparar v1 × v2"):
         resultados = {}
         with st.spinner("Rodando os dois prompts..."):

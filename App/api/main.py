@@ -23,7 +23,7 @@ from .erros import registrar_handlers
 from .routers import analises, emissoes, ia, llm, textos
 from .schemas import HealthOut
 
-VERSAO = "1.2.0"
+VERSAO = "1.3.0"
 carregar_dotenv()    # lê o .env da raiz (chaves de IA); não sobrescreve variáveis já definidas no ambiente
 log = logging.getLogger("esg.api")
 
@@ -32,8 +32,8 @@ API do projeto de **monitoramento de emissões de carbono corporativas** (pilar 
 
 Permite **consultar** (GET) e **enviar** (POST) dados de atividade/emissão e **consultar** os dados textuais
 coletados por web scraping, e **analisar textos com um modelo de linguagem do Hugging Face executado localmente**
-(`POST /processar_texto`) e **usar IA online (OpenAI/Anthropic)** para sumarizar textos, responder perguntas e gerar insights
-(`/sumarizar`, `/perguntar`, `/insights/emissoes`). As chaves ficam só no servidor. Serve como ponto de integração para outros sistemas (ERP, BI, planilhas).
+(`POST /processar_texto`) e **usar IA para sumarizar textos, responder perguntas e gerar insights**: por padrão uma **IA local** (modelo pequeno no seu computador, sem nuvem e sem chave); OpenAI/Anthropic são opcionais
+(`/sumarizar`, `/perguntar`, `/insights/emissoes`). As chaves de provedores online (opcionais) ficam só no servidor. Serve como ponto de integração para outros sistemas (ERP, BI, planilhas).
 
 Todos os erros usam o mesmo envelope JSON (`codigo`, `mensagem`, `detalhes`, `sugestao`, `request_id`).
 
@@ -44,7 +44,7 @@ TAGS = [
     {"name": "Emissões", "description": "Consulta e envio de registros de atividade e emissão (kgCO2e)."},
     {"name": "Textos", "description": "Manchetes e trechos coletados via scraping (BeautifulSoup)."},
     {"name": "LLM local", "description": "Análise de texto com modelo Hugging Face local (sentimento) e estado do modelo."},
-    {"name": "IA online", "description": "Sumarização, perguntas e respostas e insights com OpenAI/Anthropic (engenharia de prompts + verificação de fidelidade)."},
+    {"name": "IA (local e online)", "description": "Sumarização, perguntas e respostas e insights com IA local (padrão) ou OpenAI/Anthropic (opcional): engenharia de prompts + verificação de fidelidade."},
     {"name": "Análises", "description": "Previsão de emissões (backtest) e qualidade dos dados."},
     {"name": "Preparação para LLM", "description": "Corpus e contexto numérico preparados para as tarefas de LLM."},
     {"name": "Sistema", "description": "Saúde da API."},
@@ -52,7 +52,12 @@ TAGS = [
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
-    """ESG_LLM_PRELOAD=1 carrega o modelo na subida; se falhar, a API continua no ar (503 nas rotas de LLM)."""
+    """ESG_LLM_PRELOAD=1 (sentimento) e ESG_LOCAL_PRELOAD=1 (IA local de resumos) carregam os modelos na subida; se falhar, a API continua no ar (503 nas rotas de IA)."""
+    if os.environ.get("ESG_LOCAL_PRELOAD", "0").strip().lower() in {"1", "true", "sim", "yes", "on"}:
+        try:
+            obter_servico_ia().aquecer_local()
+        except ErroLLM as exc:
+            log.warning("Pré-carga da IA local falhou (a API segue no ar): %s", exc.mensagem)
     if os.environ.get("ESG_LLM_PRELOAD", "0").strip().lower() in {"1", "true", "sim", "yes", "on"}:
         try:
             obter_servico().carregar()
@@ -86,6 +91,8 @@ def health():
         "ods": paths.caminho_ods().is_file(),
         "corpus_llm": paths.caminho_corpus().is_file(),
     }
+    _status_ia = obter_servico_ia().status()
     llm_estado = {"dependencias_instaladas": dependencias_instaladas(), "modelo_carregado": obter_servico().esta_carregado(),
-                  "ia_online_configurada": obter_servico_ia().status()["algum_configurado"]}
+                  "ia_local_pronta": _status_ia["local"]["pronto"],
+                  "ia_online_configurada": any(p["configurado"] for p in _status_ia["provedores"] if p["nome"] != "local")}
     return {"status": "ok", "versao": VERSAO, "arquivos": arquivos, "llm": llm_estado}

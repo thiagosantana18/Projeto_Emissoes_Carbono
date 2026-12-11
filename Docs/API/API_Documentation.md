@@ -27,11 +27,12 @@ para as tarefas de LLM da próxima etapa.
 | POST | `/processar_texto/lote` | Sentimento de até 32 textos |
 | GET | `/modelo/status` | Estado do modelo local (carregado, dependências, cache, último erro) |
 | POST | `/modelo/carregar` | Carrega (aquece) o modelo na memória |
-| **POST** | **`/sumarizar`** | **Resume um texto/relatório com IA online (estruturado, com fidelidade verificada)** |
+| **POST** | **`/sumarizar`** | **Resume um texto/relatório com IA — local por padrão (estruturado, com fidelidade verificada)** |
 | POST | `/sumarizar/corpus` | Resume documentos coletados (notícias/ODS), citando as fontes |
 | POST | `/perguntar` | Pergunta aos dados (RAG): responde só com trechos recuperados |
 | POST | `/insights/emissoes` | Destaques, riscos e recomendações sobre as emissões |
-| GET | `/ia/status` · `/ia/historico` | Provedores configurados (sem chaves) · auditoria das gerações |
+| GET | `/ia/status` · `/ia/historico` | Provedores (local, openai, anthropic) e se estão prontos (sem chaves) · auditoria das gerações |
+| POST | `/ia/local/carregar` | Carrega (aquece) a IA local na memória |
 | GET | `/previsao/emissoes` · `/qualidade` | Previsão com backtest · relatório de qualidade dos dados |
 
 ## GET /emissoes — consultar dados
@@ -162,7 +163,10 @@ Todo erro — validação, rota inexistente, falha do modelo, erro inesperado �
 | 429 | `IA_LIMITE_LOCAL` | limite local de chamadas/hora (`ESG_IA_MAX_CHAMADAS_HORA`) | `Retry-After` |
 | 502 | `IA_PROVEDOR_INDISPONIVEL` | provedor fora do ar, erro 5xx, rede ou requisição recusada (ex.: modelo inexistente) | — |
 | 502 | `IA_RESPOSTA_INVALIDA` | o modelo respondeu, mas sem JSON utilizável (truncada, vazia, recusa) | — |
-| 504 | `IA_TEMPO_LIMITE` | o provedor não respondeu em `ESG_IA_TIMEOUT` (padrão: 90 s) | — |
+| 504 | `IA_TEMPO_LIMITE` | o provedor online não respondeu em `ESG_IA_TIMEOUT` (padrão: 90 s) **ou** a IA local não terminou em `ESG_LOCAL_TIMEOUT` (padrão: 240 s) | — |
+| 503 | `MODELO_INDISPONIVEL` | **IA local:** `torch`/`transformers` ausentes, modelo não baixado ou falha ao carregar (com a instrução do que fazer) | `Retry-After` (durante a espera após falha) |
+| 429 | `MODELO_OCUPADO` | **IA local:** fila de gerações cheia (padrão: 3 pendentes) | `Retry-After` |
+| 500 | `FALHA_INFERENCIA` | **IA local:** erro durante a geração (ex.: memória insuficiente) | — |
 
 Exemplo — modelo ainda não baixado (`503`):
 ```json
@@ -226,11 +230,19 @@ carga (dependências ausentes, cache ausente, espera, concorrência), timeout, f
 
 ---
 
-# IA online (OpenAI / Anthropic)
+# IA: local por padrão, online opcional
 
-As rotas abaixo chamam um provedor de IA **a partir do servidor** — a chave fica em `.env` (veja `.env.example`) e nunca é exposta. ⚠️ Os textos enviados saem para o provedor escolhido.
-Prompts, guardrails e avaliação: `Docs/Project/Prompt_Engineering.md`. Verificação rápida da conexão: `python Code/llm/verificar_api_online.py`.
-Em todas: `provedor` (`openai`|`anthropic`) é opcional (padrão: o configurado no servidor) e `usar_cache` (padrão `true`) reaproveita respostas idênticas sem nova cobrança.
+As rotas abaixo usam, **por padrão, uma IA local** — o modelo `Qwen/Qwen2.5-0.5B-Instruct` rodando no próprio computador (Hugging Face Transformers + PyTorch, CPU, offline após o download): **sem chave, sem nuvem, e os textos não saem da máquina**.
+Provedores online (OpenAI, Anthropic) são **opcionais**: só ficam disponíveis se houver chave no `.env` do servidor, que nunca é exposta. Prompts, guardrails e avaliação: `Docs/Project/Prompt_Engineering.md`; escolha do modelo: `Docs/Project/LLM_Model_Selection.md` (seção 10).
+Preparação da IA local (uma vez): `pip install -r requirements-llm.txt` e `python Code/llm/baixar_modelo.py --resumo`; teste: `python Code/llm/verificar_ia_local.py`. Sem isso as rotas respondem **503 `MODELO_INDISPONIVEL`** com a instrução do que falta.
+Em todas as rotas: `provedor` (`local`|`openai`|`anthropic`) é opcional (padrão: `ESG_IA_PROVIDER`, que é `local`) e `usar_cache` (padrão `true`) reaproveita respostas idênticas sem gerar de novo.
+
+**O que muda com a IA local (e por quê):**
+- **Velocidade:** em CPU, uma geração leva de dezenas de segundos a alguns minutos (estimativa; meça com `verificar_ia_local.py`). Use `POST /ia/local/carregar` para carregar o modelo antes e o cache para não repetir.
+- **Capacidade:** a IA local recebe até **6.000 caracteres por geração** (`ESG_LOCAL_MAX_CHARS_LOTE`); textos maiores usam *map-reduce* em até 6 lotes; acima disso, o texto é antes reduzido às frases mais representativas (a resposta traz um `avisos` explicando).
+- **Formato:** o modelo pequeno responde em **seções** ("RESUMO: …") e o servidor converte para o **mesmo JSON de resposta**; o campo `versao_prompt` indica o perfil (`sumario_v2-secoes`). Se o modelo desobedecer ao formato, a resposta vem assim mesmo, com um aviso em `avisos`.
+- **Sem teto de chamadas por hora** (não há custo por uso); a fila é limitada (429 `MODELO_OCUPADO`).
+- **Qualidade:** menor que a dos LLMs grandes. A conferência automática de números e citações (`fidelidade`) continua valendo; **revise** a saída.
 
 ## POST /sumarizar
 Corpo: `{"texto": "...", "objetivo": "...", "nivel": "executivo|detalhado", "titulo": "...", "versao_prompt": "sumario_v2|sumario_v1"}` — só `texto` é obrigatório (50 a 60.000 caracteres por padrão).
@@ -239,7 +251,7 @@ Textos longos são divididos e resumidos por **map-reduce** (`metodo: "map_reduc
 curl -X POST http://127.0.0.1:8000/sumarizar -H "Content-Type: application/json" \
      -d '{"texto": "O relatório de sustentabilidade 2025 informa que a empresa reduziu 12% das emissões de escopo 1 ...", "nivel": "executivo"}'
 ```
-Resposta `200` — **estrutura garantida pelo Response Model; os valores abaixo são um exemplo ilustrativo** (não é saída real de um provedor):
+Resposta `200` — **estrutura garantida pelo Response Model; os valores abaixo são um exemplo ilustrativo** (não é saída real de um modelo; com a IA local, `provedor` = `"local"`, `modelo` = `"Qwen/Qwen2.5-0.5B-Instruct"` e `versao_prompt` = `"sumario_v2-secoes"`):
 ```json
 {
   "resumo": {
@@ -272,7 +284,8 @@ Corpo: `{"foco": "reduzir emissões da frota", "incluir_previsao": true, "inclui
 `fontes`, `fidelidade` e `texto_contexto` (os dados, em texto, exatamente como o modelo os recebeu). `incluir_noticias: true` faz uma chamada extra para resumir as notícias.
 
 ## GET /ia/status e GET /ia/historico
-`status`: provedor padrão, provedores e modelos (`configurado: true|false` — **nunca a chave**), chamadas na última hora, limites e versões dos prompts.
+`status`: provedor padrão (`local`), provedores com `configurado`/`pronto` (a IA local está **pronta** quando as dependências estão instaladas e o modelo está no cache; **nunca a chave**), o bloco `local` (modelo, carregado, dispositivo, limites), chamadas online na última hora e versões dos prompts.
+`POST /ia/local/carregar?forcar=false`: carrega o modelo local na memória e devolve o mesmo `status`; `503 MODELO_INDISPONIVEL` com `sugestao` se faltar algo.
 `historico?limite=50`: auditoria das gerações (tipo, provedor, modelo, versão do prompt, tokens, fidelidade e trecho da saída; **sem o texto de entrada**).
 
 ## GET /previsao/emissoes e GET /qualidade
@@ -280,5 +293,5 @@ Corpo: `{"foco": "reduzir emissões da frota", "incluir_previsao": true, "inclui
 `qualidade`: verificações de qualidade de emissões, notícias, ODS, corpus e sentimento (`resumo_verificacoes` lista cada uma).
 
 ## Testes
-`tests/test_ia_provedores.py` (clientes HTTP com respostas simuladas), `test_ia_sumarizacao.py`, `test_ia_servico.py` e `test_ia_evidencias.py` rodam **sem rede nem chave**.
-`tests/test_api_ia.py` (rotas, 8 testes) exige `pip install -r requirements-dev.txt`. Nenhuma chamada a provedor real é feita pelos testes — use `verificar_api_online.py` e `gerar_evidencias_ia.py` para isso.
+`tests/test_ia_local.py` (motor local e glue do Hugging Face com `torch`/`transformers` falsos), `test_ia_secoes.py` (leitor do formato por seções com saídas "sujas"), `test_ia_local_fluxo.py` (fluxo completo sobre os **textos reais coletados**), `test_ia_provedores.py` (clientes online com HTTP simulado), `test_ia_sumarizacao.py`, `test_ia_servico.py` e `test_ia_evidencias.py` rodam **sem rede nem chave**.
+`tests/test_api_ia.py` (rotas, 8 testes) exige `pip install -r requirements-dev.txt`. Nenhum modelo real nem provedor real é usado pelos testes — use `Code/llm/verificar_ia_local.py` (IA local) ou `verificar_api_online.py` e `gerar_evidencias_ia.py` para isso.

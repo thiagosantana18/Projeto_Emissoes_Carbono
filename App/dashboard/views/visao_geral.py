@@ -33,7 +33,7 @@ with col_o:
 1. **Coleta e integra** dados (scraping, API, uploads) com validação e rastreabilidade;
 2. **Mostra** emissões, qualidade dos dados e notícias em um painel interativo;
 3. **Prevê** as emissões dos próximos meses, com erro medido (backtest);
-4. **Resume** relatórios e notícias, **responde perguntas** e **gera recomendações** com IA — com números conferidos contra as fontes;
+4. **Resume** relatórios e notícias, **responde perguntas** e **gera recomendações** com uma **IA local** (roda no seu computador, sem nuvem) — com números conferidos contra as fontes;
 5. **Expõe tudo por API REST**, para integrar a outros sistemas.
         """
     )
@@ -66,7 +66,7 @@ POST /emissoes · uploads ──────────────────
                                                                                          previsão,   /perguntar,  └─► clientes externos
                                                                                          qualidade)  /insights)
                                                                                            ├─► LLM local (sentimento, offline)
-                                                                                           └─► LLM online (OpenAI/Anthropic) + prompts versionados + verificação + auditoria""",
+                                                                                           └─► IA LOCAL de resumos (Qwen2.5-0.5B) + prompts versionados + verificação + auditoria  (online opcional)""",
     language="text",
 )
 

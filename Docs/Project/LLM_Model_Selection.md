@@ -87,8 +87,54 @@ primeiro e reavaliar modelos (atenção a licença não comercial e ao tamanho d
 - https://huggingface.co/cardiffnlp/twitter-xlm-roberta-base-sentiment-multilingual e https://arxiv.org/pdf/2104.12250v2.pdf (família XLM-R tweets)
 - Cartões do Qwen2.5-0.5B-Instruct (espelhos consultados; confirmar no oficial)
 
-## 10. Complemento (Etapa 5): modelos online
-O modelo local acima cobre **sentimento** (muitos textos curtos, custo zero por chamada). Para **sumarizar, responder e recomendar** usamos LLMs online (OpenAI e Anthropic, por HTTP), porque essas tarefas exigem
-compreensão e geração de linguagem que um encoder pequeno não entrega e que um LLM local em CPU modesta executaria com lentidão. Os nomes de modelo padrão (`gpt-5-mini`, `claude-haiku-5-5`) são **configuráveis**
-(`ESG_OPENAI_MODEL`, `ESG_ANTHROPIC_MODEL`): confirme o nome vigente na página de modelos do provedor. Servidores compatíveis com a API da OpenAI (Ollama, LM Studio) podem ser usados via `ESG_OPENAI_BASE_URL`
-para rodar um LLM generativo **local** pela mesma interface (não testado neste projeto). Detalhes: `Prompt_Engineering.md` e `Model_Report.md`.
+## 10. Modelo local para sumarização, perguntas e insights (Etapa 6)
+**Decisão:** `Qwen/Qwen2.5-0.5B-Instruct` (Hugging Face), executado localmente com `transformers` + `torch`, é o padrão da IA do projeto. Os LLMs online (OpenAI/Anthropic) continuam disponíveis, **opcionais**.
+
+### 10.1 Por que o modelo de sentimento não serve para resumir
+O `DistilBERT` da seção 1–9 é um **classificador** (*encoder*): recebe um texto e devolve um rótulo (positivo/neutro/negativo). Ele **não gera texto**, portanto não resume, não responde e não recomenda.
+Sumarizar exige um modelo **generativo** (*decoder*/instrução). Por isso foi necessário escolher um novo modelo, seguindo os mesmos critérios: simples, leve, local, sem nuvem.
+
+### 10.2 Requisitos
+Rodar em **qualquer hardware** (CPU comum, poucos GB de RAM, sem GPU); carregar com Transformers/PyTorch; português do Brasil; sem cadastro/aceite de licença no Hub; licença permissiva; protótipo ("o mais simples possível").
+
+### 10.3 Candidatos avaliados
+| Modelo | Tipo | Tamanho | Português | Observações (cartão do modelo, salvo indicação) |
+|---|---|---|---|---|
+| **Qwen/Qwen2.5-0.5B-Instruct** | LLM generativo ajustado para instruções | **0,49 B** parâmetros (0,36 B sem *embeddings*); pesos em BF16 ≈ **1 GB** (estimado: 494 M × 2 bytes) | sim (suporta mais de 29 idiomas, incluindo português) | Contexto de 32.768 tokens; exige `transformers` ≥ 4.37; existem variantes quantizadas (GGUF/llamafile) para hardware ainda mais limitado; licença Apache-2.0 (conferir no cartão oficial) |
+| Qwen/Qwen2.5-1.5B-Instruct | mesma família, maior | ≈ 1,5 B (estimado) | sim | Melhor qualidade, ≈ 3× a memória: **opção de *upgrade*** via `ESG_LOCAL_MODEL` |
+| csebuetnlp/mT5_multilingual_XLSum | seq2seq para resumo | pesos de **2,33 GB** (2.329.707.353 bytes) | sim | Licença CC BY-NC-SA (**não comercial**); pesado demais para "qualquer hardware" |
+| lxyuan/distilbert-…-sentiments-student | classificador | ≈ 135 M | sim | **Já implementado** (sentimento) — **não gera texto** |
+| Modelos com aceite de licença no Hub (ex.: família Llama, Gemma) | generativos | variam | variam | Exigem login/aceite (*gated*): atrito incompatível com "qualquer usuário"; não avaliados em detalhe |
+
+### 10.4 Matriz de decisão
+Pesos: desempenho 35 %, custo computacional local 35 %, acessibilidade local 30 %. Notas de 1 a 5 são **julgamento da equipe** a partir dos cartões — não um benchmark próprio.
+| Modelo | Desempenho | Custo local | Acessibilidade | **Total** |
+|---|---|---|---|---|
+| **Qwen2.5-0.5B-Instruct** | 2 | 5 | 5 | **3,95** |
+| Qwen2.5-1.5B-Instruct | 3 | 3 | 4 | 3,30 |
+| mT5 XLSum | 4 | 1 | 2 | 2,35 |
+
+### 10.5 Justificativa
+- **Acessibilidade:** sem cadastro, sem chave, sem nuvem; baixa uma vez (~1 GB) e depois funciona **offline**; os textos **não saem do computador** (privacidade, sem custo por uso).
+- **Custo computacional (estimativas — meça com `python Code/llm/verificar_ia_local.py`):** RAM ≈ 2 GB em `float32` (≈ 1 GB em `bfloat16`) mais ~0,5–1 GB do PyTorch → **4 GB livres bastam**; disco ≈ 1 GB do modelo + ~0,2 GB do `torch` CPU (Windows); sem GPU. Em CPU de notebook, a geração fica na ordem de **5 a 20 tokens por segundo** (estimativa): uma resposta de ~300 tokens leva de ~15 s a ~1 min.
+- **Desempenho (nota 2 de 5, honesta):** é um modelo **pequeno**. Entende português e segue instruções, mas erra mais que os LLMs grandes: pode omitir detalhes, repetir-se ou desobedecer ao formato. **A qualidade com este modelo ainda não foi medida.**
+- **Mais leve ainda?** (1) `ESG_LOCAL_DTYPE=bfloat16` (metade da memória); (2) variante quantizada via Ollama/llamafile, acessada por `ESG_OPENAI_BASE_URL` (não testada aqui); (3) se nada disso couber, a página de resumos mostra o **resumo extrativo** (sem modelo) como alternativa.
+
+### 10.6 Como a integração funciona
+```
+Dashboard ──HTTP──► API: POST /sumarizar ──► ServicoIA (cache · auditoria · fidelidade) ──► ClienteLocal ──► MotorLocal ──► MotorHF
+ Resumos com IA      (provedor "local")       prompts COMPACTOS + formato por SEÇÕES          fila limitada · timeout   carga preguiçosa, offline,
+                                              leitor tolerante · map-reduce · seleção extrativa                          Models/hf_cache, 1 geração por vez
+```
+```bash
+pip install -r requirements.txt -r requirements-llm.txt
+python Code/llm/baixar_modelo.py --resumo        # uma vez, com internet (~1 GB)
+python Code/llm/verificar_ia_local.py --completo  # carga, memória, velocidade e um resumo de TEXTO REAL do projeto
+uvicorn App.api.main:app --reload                 # a IA local é o padrão (ESG_IA_PROVIDER=local)
+```
+### 10.7 Adaptações porque o modelo é pequeno
+Formato por **seções** (e não JSON), prompts mais curtos, lotes de **6.000 caracteres** (acima disso, *map-reduce*; acima da capacidade total, seleção extrativa das frases mais representativas), decodificação **gulosa** (mesmo texto → mesmo resumo), limite de contexto e de tempo.
+Detalhes em `Prompt_Engineering.md` (seção 5.1) e `Decision_Log.md` (ADR-026 a 031).
+
+### 10.8 Fontes consultadas
+https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct · https://huggingface.co/csebuetnlp/mT5_multilingual_XLSum · (matriz e estimativas: julgamento da equipe, marcadas como tal)

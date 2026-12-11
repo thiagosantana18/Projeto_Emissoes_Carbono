@@ -6,7 +6,7 @@ from typing import Optional
 from .errors import IARespostaInvalidaError
 from .fidelidade import verificar_fidelidade
 from .prompts import VERSAO_INSIGHTS, construir_prompt_insights
-from .sumarizacao import _lista_str, _ods, _soma, chamar_json
+from .sumarizacao import _lista_str, _ods, _soma, chamar_estruturado
 
 
 def br(v: float, casas: int = 2) -> str:
@@ -75,14 +75,16 @@ def gerar_insights(cliente, contexto: dict, foco: Optional[str] = None, previsao
         docs.append({"id": "S1", "titulo": "Sentimento das notícias", "fonte": "modelo local", "texto": renderizar_sentimento(sentimento)})
     if resumo_noticias:
         docs.append({"id": "N1", "titulo": "Resumo das notícias ESG recentes", "fonte": "resumo gerado por IA", "texto": resumo_noticias})
-    sistema, usuario = construir_prompt_insights(docs, foco)
-    bruto, rs = chamar_json(cliente, sistema, usuario, max_tokens)
+    formato = getattr(cliente, "formato_saida", "json")
+    sistema, usuario = construir_prompt_insights(docs, foco, formato)
+    bruto, rs = chamar_estruturado(cliente, "insights", sistema, usuario, max_tokens)
+    avisos = bruto.pop("_avisos", [])
     ins = validar_insights(bruto)
     ids = {d["id"] for d in docs}
     gerados = [x["titulo"] + " " + x["detalhe"] for x in ins["destaques"]] + [x["descricao"] for x in ins["riscos"]] \
         + [f"{x['acao']} {x['justificativa']} {x['impacto_esperado']}" for x in ins["recomendacoes"]] + ins["alertas_de_dados"]
     fid = verificar_fidelidade(gerados, "\n".join(d["texto"] for d in docs), ids, ins["fontes_citadas"])
     ins["fontes_citadas"] = [i for i in ins["fontes_citadas"] if i in ids]
-    return {"insights": ins, "fontes": [{"id": d["id"], "titulo": d["titulo"]} for d in docs], "versao_prompt": VERSAO_INSIGHTS,
+    return {"insights": ins, "fontes": [{"id": d["id"], "titulo": d["titulo"]} for d in docs], "versao_prompt": VERSAO_INSIGHTS if formato == "json" else VERSAO_INSIGHTS + "-secoes", "avisos": avisos,
             "n_chamadas": len(rs), "provedor": rs[0].provedor, "modelo": rs[0].modelo, "tokens_entrada": _soma(rs, "tokens_entrada"),
             "tokens_saida": _soma(rs, "tokens_saida"), "fidelidade": fid, "texto_contexto": docs[0]["texto"]}

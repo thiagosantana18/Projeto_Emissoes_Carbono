@@ -12,6 +12,7 @@ from typing import Optional, Sequence
 from ..text_utils import tokenizar
 from .errors import IARespostaInvalidaError, TextoInvalidoError
 from .fidelidade import verificar_fidelidade
+from .secoes import PARSERS
 from .prompts import (OBJETIVO_PADRAO, VERSAO_SUMARIO, VERSOES_SUMARIO, construir_prompt_parcial,
                       construir_prompt_reducao, construir_prompt_sumario)
 
@@ -45,6 +46,22 @@ def chamar_json(cliente, sistema: str, usuario: str, max_tokens: Optional[int] =
     except ValueError:
         raise IARespostaInvalidaError("O modelo não devolveu um JSON válido, mesmo após uma nova tentativa.",
                                       sugestao="Tente novamente ou use outro modelo/provedor.") from None
+
+
+def chamar_estruturado(cliente, tipo: str, sistema: str, usuario: str, max_tokens: Optional[int] = None) -> tuple:
+    """
+    Chama o modelo no formato adequado a ele e devolve (dict, [respostas]):
+      * clientes online (modelos grandes): JSON validado, com uma nova tentativa;
+      * IA local (modelo pequeno): seções "TÍTULO: ..." lidas de forma tolerante — nunca falha por formato.
+    `tipo`: sumario | parcial | qa | insights.
+    """
+    if getattr(cliente, "formato_saida", "json") != "secoes":
+        return chamar_json(cliente, sistema, usuario, max_tokens)
+    r = cliente.gerar(sistema, usuario, max_tokens)
+    dado = PARSERS[tipo](r.texto)
+    if r.truncada:
+        dado["_avisos"] = dado.get("_avisos", []) + ["A resposta da IA local foi cortada pelo limite de tamanho e pode estar incompleta."]
+    return dado, [r]
 
 
 def _lista_str(v, maximo: int = 12) -> list:
@@ -149,15 +166,41 @@ def _lotes(docs: list, max_chars: int) -> list:
     return lotes
 
 
+def condensar_extrativo(texto: str, alvo_chars: int) -> str:
+    """Reduz um texto longo às frases mais representativas (ordem original preservada) para caber na capacidade de um modelo pequeno."""
+    if len(texto) <= alvo_chars:
+        return texto
+    frases = [f.strip() for f in re.split(r"(?<=[.!?])\s+|\n+", texto) if f.strip()]
+    if len(frases) < 3:
+        return texto[:alvo_chars]
+    freq = Counter(tokenizar(texto))
+    def pontuacao(f):
+        toks = tokenizar(f)
+        return sum(freq[t] for t in toks) / (len(toks) ** 0.5) if toks else 0.0
+    escolhidas, total = [], 0
+    for i in sorted(range(len(frases)), key=lambda i: pontuacao(frases[i]), reverse=True):
+        tam = len(frases[i]) + 1
+        if total + tam > alvo_chars:
+            if tam > alvo_chars:
+                continue                      # frase maior que o orçamento inteiro: ignora e segue
+            break                             # acabou o espaço: não "enche" a sobra com frases pouco relevantes
+        escolhidas.append(i)
+        total += tam
+    return " ".join(frases[i] for i in sorted(escolhidas)) or texto[:alvo_chars]
+
+
 def sumarizar_documentos(cliente, documentos: Sequence[dict], objetivo: str = OBJETIVO_PADRAO, nivel: str = "executivo",
-                         versao: str = VERSAO_SUMARIO, max_chars_lote: int = 24000, max_lotes: int = 8,
+                         versao: str = VERSAO_SUMARIO, max_chars_lote: Optional[int] = None, max_lotes: Optional[int] = None,
                          max_tokens: Optional[int] = None, prefixo_id: str = "d", incluir_baseline: bool = True) -> dict:
     """
-    `documentos`: dicts com {doc_id, texto, titulo?, fonte?, data?, url?}. Até `max_chars_lote` caracteres vai numa só chamada;
-    acima disso usa map-reduce (um resumo por lote + um resumo final). Devolve o sumário validado + metadados + fidelidade.
+    `documentos`: dicts com {doc_id, texto, titulo?, fonte?, data?, url?}. Até `max_chars_lote` caracteres vai numa só chamada; acima
+    disso usa map-reduce (um resumo por lote + um resumo final). Os limites vêm do cliente (IA local: lotes menores) se não informados.
     """
     if versao not in VERSOES_SUMARIO:
         raise TextoInvalidoError(f"Versão de prompt desconhecida: {versao!r}.", sugestao=f"Opções: {', '.join(VERSOES_SUMARIO)}.")
+    formato = getattr(cliente, "formato_saida", "json")
+    max_chars_lote = max_chars_lote or getattr(cliente, "max_chars_lote", None) or 24000
+    max_lotes = max_lotes or getattr(cliente, "max_lotes", None) or 8
     docs, fontes = [], []
     for i, d in enumerate(documentos, start=1):
         texto = str(d.get("texto") or "").strip()
@@ -184,16 +227,18 @@ def sumarizar_documentos(cliente, documentos: Sequence[dict], objetivo: str = OB
                   "lacunas": [], "fontes_citadas": []}
         metodo = "direto"
     elif len(lotes) == 1:
-        sistema, usuario = construir_prompt_sumario(docs, objetivo, nivel, versao)
-        bruto, rs = chamar_json(cliente, sistema, usuario, max_tokens)
+        sistema, usuario = construir_prompt_sumario(docs, objetivo, nivel, versao, formato)
+        bruto, rs = chamar_estruturado(cliente, "sumario", sistema, usuario, max_tokens)
         respostas += rs
+        avisos += bruto.pop("_avisos", [])
         resumo, metodo = validar_sumario(bruto), "direto"
     else:
         parciais = []
         for k, lote in enumerate(lotes, start=1):
-            sistema, usuario = construir_prompt_parcial(lote, objetivo, k, len(lotes))
-            bruto, rs = chamar_json(cliente, sistema, usuario, max_tokens)
+            sistema, usuario = construir_prompt_parcial(lote, objetivo, k, len(lotes), formato)
+            bruto, rs = chamar_estruturado(cliente, "parcial", sistema, usuario, max_tokens)
             respostas += rs
+            avisos += bruto.pop("_avisos", [])
             texto_parcial = str(bruto.get("resumo_parcial") or "").strip()
             if not texto_parcial:
                 raise IARespostaInvalidaError(f"O resumo parcial do lote {k} veio vazio.")
@@ -202,9 +247,10 @@ def sumarizar_documentos(cliente, documentos: Sequence[dict], objetivo: str = OB
             pontos = " | ".join(_lista_str(bruto.get("pontos_chave"), 8))
             parciais.append({"id": f"r{k}", "titulo": f"resumo parcial {k}", "fonte": "resumo intermediário",
                              "texto": f"[documentos originais: {', '.join(ids_lote)}] {texto_parcial}" + (f"\nPontos: {pontos}" if pontos else "")})
-        sistema, usuario = construir_prompt_reducao(parciais, objetivo, nivel)
-        bruto, rs = chamar_json(cliente, sistema, usuario, max_tokens)
+        sistema, usuario = construir_prompt_reducao(parciais, objetivo, nivel, formato)
+        bruto, rs = chamar_estruturado(cliente, "sumario", sistema, usuario, max_tokens)
         respostas += rs
+        avisos += bruto.pop("_avisos", [])
         resumo, metodo = validar_sumario(bruto), "map_reduce"
 
     # citações: expande ids de resumos parciais (r1) para os documentos originais e separa as inválidas
@@ -223,18 +269,33 @@ def sumarizar_documentos(cliente, documentos: Sequence[dict], objetivo: str = OB
     r0 = respostas[0]
     return {
         "resumo": resumo, "fontes": fontes, "metodo": metodo, "n_documentos": len(docs), "n_lotes": len(lotes),
-        "n_chamadas": len(respostas), "versao_prompt": versao, "provedor": r0.provedor, "modelo": r0.modelo,
-        "tokens_entrada": _soma(respostas, "tokens_entrada"), "tokens_saida": _soma(respostas, "tokens_saida"),
+        "n_chamadas": len(respostas), "versao_prompt": versao if formato == "json" or versao == "sumario_v1" else f"{versao}-secoes",
+        "provedor": r0.provedor, "modelo": r0.modelo, "tokens_entrada": _soma(respostas, "tokens_entrada"), "tokens_saida": _soma(respostas, "tokens_saida"),
         "latencia_ms": round(sum(r.latencia_ms for r in respostas), 1), "fidelidade": fid, "avisos": avisos,
         "baseline_extrativo": resumo_extrativo(fonte_total, 3) if incluir_baseline else [],
     }
 
 
 def sumarizar_texto(cliente, texto: str, objetivo: str = OBJETIVO_PADRAO, nivel: str = "executivo", titulo: str = "Texto enviado",
-                    max_chars_trecho: int = 8000, **kw) -> dict:
-    """Resume um texto longo (relatório, artigo): divide em trechos e usa sumarizar_documentos (map-reduce se necessário)."""
+                    max_chars_trecho: Optional[int] = None, **kw) -> dict:
+    """
+    Resume um texto longo (relatório, artigo): divide em trechos e usa sumarizar_documentos (map-reduce se necessário).
+    Em modelos pequenos (IA local), um texto maior que a capacidade em lotes é antes reduzido às frases mais representativas.
+    """
+    max_chars_trecho = max_chars_trecho or getattr(cliente, "max_chars_trecho", None) or 8000
+    extras = []
+    if getattr(cliente, "condensar", False):
+        lote = kw.get("max_chars_lote") or getattr(cliente, "max_chars_lote", None) or 24000
+        lotes = kw.get("max_lotes") or getattr(cliente, "max_lotes", None) or 8
+        capacidade = int(lote * lotes * 0.85)
+        if len(texto) > capacidade:
+            original, texto = len(texto), condensar_extrativo(texto, capacidade)
+            extras.append(f"Texto grande ({original:,} caracteres): a IA local recebeu as frases mais representativas ({len(texto):,} caracteres), "
+                          "selecionadas por frequência de termos, para caber na capacidade do modelo.".replace(",", "."))
     trechos = dividir_em_trechos(texto, max_chars_trecho)
     docs = [{"doc_id": f"trecho-{i}", "texto": t, "titulo": f"{titulo} — parte {i}/{len(trechos)}", "fonte": "texto enviado"}
             for i, t in enumerate(trechos, start=1)]
     kw.setdefault("prefixo_id", "p")
-    return sumarizar_documentos(cliente, docs, objetivo, nivel, **kw)
+    r = sumarizar_documentos(cliente, docs, objetivo, nivel, **kw)
+    r["avisos"] = extras + r["avisos"]
+    return r

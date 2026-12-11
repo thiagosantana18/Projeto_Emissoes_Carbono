@@ -11,7 +11,7 @@ from ..text_utils import STOPWORDS_PT
 from .errors import IARespostaInvalidaError, TextoInvalidoError
 from .fidelidade import verificar_fidelidade
 from .prompts import VERSAO_QA, construir_prompt_qa
-from .sumarizacao import _lista_str, _soma, chamar_json
+from .sumarizacao import _lista_str, _soma, chamar_estruturado
 
 MSG_SEM_BASE = "Os documentos disponíveis não permitem responder a esta pergunta."
 
@@ -67,20 +67,23 @@ def responder(cliente, pergunta: str, documentos: Sequence[dict], k: int = 5, ma
         raise TextoInvalidoError("A pergunta está vazia ou curta demais.", sugestao="Escreva a pergunta em uma frase completa.")
     indice = IndiceBM25([f"{d.get('titulo') or ''} {d['texto']}" for d in documentos])
     achados = indice.buscar(pergunta, k)
-    base = {"versao_prompt": VERSAO_QA, "trechos": [], "fontes_citadas": [], "lacunas": [], "n_chamadas": 0, "chamou_llm": False,
+    base = {"versao_prompt": VERSAO_QA, "avisos": [], "trechos": [], "fontes_citadas": [], "lacunas": [], "n_chamadas": 0, "chamou_llm": False,
             "provedor": None, "modelo": None, "tokens_entrada": None, "tokens_saida": None, "fidelidade": None}
     if not achados:
         return {**base, "resposta": MSG_SEM_BASE, "confianca": "baixa",
                 "lacunas": ["Nenhum documento disponível contém termos da pergunta."]}
+    formato = getattr(cliente, "formato_saida", "json")
+    limite = 3000 if formato == "json" else max(400, (getattr(cliente, "max_chars_lote", None) or 6000) // max(len(achados), 1))
     docs_p, trechos = [], []
     for pos, (i, score) in enumerate(achados, start=1):
         d = documentos[i]
         pid = f"d{pos}"
-        docs_p.append({"id": pid, "texto": d["texto"][:3000], "titulo": d.get("titulo"), "fonte": d.get("fonte"), "data": d.get("data")})
+        docs_p.append({"id": pid, "texto": d["texto"][:limite], "titulo": d.get("titulo"), "fonte": d.get("fonte"), "data": d.get("data")})
         trechos.append({"id": pid, "doc_id": d.get("doc_id"), "titulo": d.get("titulo"), "fonte": d.get("fonte"), "url": d.get("url"),
                         "score": round(score, 3), "trecho": d["texto"][:300]})
-    sistema, usuario = construir_prompt_qa(pergunta, docs_p)
-    bruto, rs = chamar_json(cliente, sistema, usuario, max_tokens)
+    sistema, usuario = construir_prompt_qa(pergunta, docs_p, formato)
+    bruto, rs = chamar_estruturado(cliente, "qa", sistema, usuario, max_tokens)
+    avisos = bruto.pop("_avisos", [])
     resposta = str(bruto.get("resposta") or "").strip()
     if not resposta:
         raise IARespostaInvalidaError("O modelo devolveu uma resposta vazia.")
@@ -90,5 +93,5 @@ def responder(cliente, pergunta: str, documentos: Sequence[dict], k: int = 5, ma
     fid = verificar_fidelidade([resposta], "\n".join(d["texto"] for d in docs_p), ids, citados)
     return {**base, "resposta": resposta, "confianca": conf if conf in ("alta", "media", "baixa") else "baixa",
             "fontes_citadas": [c for c in citados if c in ids], "lacunas": _lista_str(bruto.get("lacunas"), 5), "trechos": trechos,
-            "fidelidade": fid, "chamou_llm": True, "n_chamadas": len(rs), "provedor": rs[0].provedor, "modelo": rs[0].modelo,
+            "fidelidade": fid, "avisos": avisos, "versao_prompt": VERSAO_QA if formato == "json" else VERSAO_QA + "-secoes", "chamou_llm": True, "n_chamadas": len(rs), "provedor": rs[0].provedor, "modelo": rs[0].modelo,
             "tokens_entrada": _soma(rs, "tokens_entrada"), "tokens_saida": _soma(rs, "tokens_saida")}

@@ -54,9 +54,9 @@ if status is not None:
     st.text_input("Foco (opcional)", key="ia_foco", placeholder="ex.: reduzir emissões da frota")
     a, b = st.columns(2)
     inc_prev = a.checkbox("Incluir a previsão", value=True)
-    inc_not = b.checkbox("Incluir resumo das notícias (1 chamada extra)", value=False)
+    inc_not = b.checkbox("Incluir resumo das notícias (1 geração extra)", value=False)
     if st.button("Gerar insights", type="primary"):
-        with st.spinner("Analisando os dados com a IA..."):
+        with st.spinner("Analisando os dados com a IA (a IA local pode levar alguns minutos)..."):
             try:
                 st.session_state["insights_ia"] = api_client.insights_emissoes(BASE, foco=st.session_state["ia_foco"] or None, incluir_previsao=inc_prev,
                                                                                incluir_noticias=inc_not, provedor=provedor)

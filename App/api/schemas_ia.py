@@ -1,9 +1,9 @@
-"""Request/Response Models (Pydantic v2) das rotas de IA online, previsão e qualidade."""
+"""Request/Response Models (Pydantic v2) das rotas de IA (local e online), previsão e qualidade."""
 from typing import Any, Literal, Optional
 
 from pydantic import BaseModel, ConfigDict, Field
 
-Provedor = Literal["openai", "anthropic"]
+Provedor = Literal["local", "openai", "anthropic"]
 Nivel = Literal["executivo", "detalhado"]
 VersaoSumario = Literal["sumario_v1", "sumario_v2"]
 
@@ -17,7 +17,7 @@ class SumarizarTextoRequest(BaseModel):
     objetivo: Optional[str] = Field(None, max_length=300, description="Para que o leitor usará o resumo (orienta o foco).")
     nivel: Nivel = Field("executivo", description="'executivo' (3–5 frases) ou 'detalhado' (6–8 frases).")
     titulo: Optional[str] = Field(None, max_length=120, description="Nome do documento (aparece nas fontes).")
-    provedor: Optional[Provedor] = Field(None, description="Provedor de IA; padrão: o configurado no servidor.")
+    provedor: Optional[Provedor] = Field(None, description="Provedor de IA: 'local' (padrão, roda no seu computador), 'openai' ou 'anthropic' (opcionais, online). Padrão: o configurado no servidor.")
     versao_prompt: Optional[VersaoSumario] = Field(None, description="'sumario_v2' (padrão, estruturado) ou 'sumario_v1' (texto livre, para comparação).")
     usar_cache: bool = Field(True, description="Reaproveita resposta idêntica anterior (sem nova cobrança).")
 
@@ -129,6 +129,7 @@ class RespostaPergunta(BaseModel):
     trechos: list[TrechoRecuperado]
     fidelidade: Optional[Fidelidade] = None
     chamou_llm: bool = Field(..., description="False quando nenhum trecho relevante foi encontrado (o LLM não é chamado).")
+    avisos: list[str] = Field(default_factory=list, description="Ex.: a IA local respondeu fora do formato pedido.")
     n_chamadas: int
     provedor: Optional[str] = None
     modelo: Optional[str] = None
@@ -187,15 +188,19 @@ class InsightsResponse(BaseModel):
 # ------------------------------------------------------------------ status / histórico
 class ProvedorStatus(BaseModel):
     nome: str
-    configurado: bool
+    configurado: bool = Field(..., description="local: sempre true (não exige chave). Online: há chave no servidor.")
+    pronto: bool = Field(..., description="Pode ser usado agora. local: dependências instaladas e modelo baixado (ou já carregado).")
     modelo: str
     url_personalizada: bool
+    detalhe: Optional[str] = Field(None, description="O que falta para ficar pronto.")
 
 
 class StatusIA(BaseModel):
     provedor_padrao: str
     provedores: list[ProvedorStatus]
     algum_configurado: bool
+    algum_pronto: bool
+    local: Optional[dict[str, Any]] = Field(None, description="Estado da IA local: modelo, carregado, cache, dispositivo, limites.")
     cache_ativo: bool
     chamadas_ultima_hora: int
     limites: dict[str, float]
