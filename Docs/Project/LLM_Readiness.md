@@ -1,7 +1,7 @@
 # Preparação para LLM (Etapas 3 e 4)
 
 > **Estado atual (Etapa 6):** sentimento (DistilBERT local) e **sumarização, perguntas e respostas e insights com uma IA LOCAL** (Qwen2.5-0.5B-Instruct; LLM online opcional) estão implementados — ver `Prompt_Engineering.md`, `Model_Report.md` e `Exit_Report.md`.
-> As saídas reais do modelo devem ser geradas com `python Code/llm/verificar_ia_local.py` e `Scripts/gerar_evidencias_ia.py`; a qualidade do sentimento depende de rotular o gabarito.
+> **Primeira execução real (11/12/2026):** pipeline ok; qualidade do 0,5 B insuficiente para resumos e insights (rascunho a revisar); análise e próximos passos em `Evidencias_IA.md`. As saídas reais do modelo devem ser geradas com `python Code/llm/verificar_ia_local.py` e `Scripts/gerar_evidencias_ia.py`; a qualidade do sentimento depende de rotular o gabarito.
 
 ## 1. Dados disponíveis (amostra do projeto)
 | Dado | Volume | Natureza | Observação |
@@ -17,9 +17,9 @@ Schema do documento: `doc_id, tipo, fonte, url, titulo, texto, data_publicacao, 
 | Caso de uso | Entrada | Prontidão | Lacuna | Avaliação prevista |
 |---|---|---|---|---|
 | **Classificação de sentimento** (positivo/negativo/neutro) | manchetes (`tipo = noticia`) | 🟢 implementado (modelo local); qualidade **ainda não medida** | só títulos curtos; **falta gabarito humano para medir a acurácia**; "neutro" tende a ser frequente em títulos | rotular `sentimento_gold_template.csv` (≥ 50 itens); acurácia e F1 por classe |
-| **Resumo automático** | `texto` dos documentos, relatórios enviados (TXT/MD/PDF) | 🟡 implementado (IA local; online opcional); **ainda sem execução com o modelo real** | manchetes são curtas; relatórios longos usam map-reduce e foram testados com textos simulados | `Scripts/gerar_evidencias_ia.py`; fidelidade automática; leitura humana 1–5; comparação com resumo extrativo |
-| **Perguntas e respostas (RAG)** | corpus + dados de emissões; recuperação BM25 | 🟡 implementado (`POST /perguntar`); sem execução com o modelo real | base pequena (28 docs); sem conjunto de perguntas de referência | `qa_gold_template.csv`: acerto da resposta + **acerto da citação**; pergunta de controle sem resposta nos dados |
-| **Geração de relatórios / insights** | contexto numérico + previsão + sentimento | 🟡 implementado (`POST /insights/emissoes`); sem execução com o modelo real | fatores de referência fixos; dados sintéticos | **fidelidade numérica**: 100 % dos números do texto devem existir no contexto (checagem automática) |
+| **Resumo automático** | `texto` dos documentos, relatórios enviados (TXT/MD/PDF) | 🟡 executado 1× (11/12/2026): **qualidade insuficiente** (copia o exemplo, generaliza, inventa); ver `Evidencias_IA.md` | manchetes são curtas; relatórios longos usam map-reduce e foram testados com textos simulados | `Scripts/gerar_evidencias_ia.py`; fidelidade automática; leitura humana 1–5; comparação com resumo extrativo |
+| **Perguntas e respostas (RAG)** | corpus + dados de emissões; recuperação BM25 | 🟡 executado 1× (11/12/2026): **bom em pergunta numérica**, ruim em pergunta sobre notícias/ODS (sem fonte, confiança "alta" indevida) | base pequena (28 docs); sem conjunto de perguntas de referência | `qa_gold_template.csv`: acerto da resposta + **acerto da citação**; pergunta de controle sem resposta nos dados |
+| **Geração de relatórios / insights** | contexto numérico + previsão + sentimento | 🟡 executado 1× (11/12/2026): números dos destaques corretos; riscos e recomendações genéricos | fatores de referência fixos; dados sintéticos | **fidelidade numérica**: 100 % dos números do texto devem existir no contexto (checagem automática) |
 
 ## 3. Decisões tomadas para facilitar as tarefas com LLM
 - **Rastreabilidade:** todo documento tem `doc_id`, `fonte`, `url` → respostas podem citar a origem.

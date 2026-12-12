@@ -150,6 +150,11 @@ O limite de chamadas por hora controla **custo**; a IA local não tem custo por 
 ## ADR-031 — Degradação elegante e verificação na máquina do usuário
 Sem a IA local disponível, a página de resumos mostra as instruções do que falta e o **resumo extrativo** (sem modelo) como alternativa. `Code/llm/verificar_ia_local.py` mede carga, memória, velocidade e resume **texto real do projeto**; `baixar_modelo.py --resumo` faz o download. Nenhum modelo real pôde ser executado no ambiente de desenvolvimento: tudo foi testado com motor simulado e módulos falsos.
 
+## ADR-032 — Tratar a saída da IA local como rascunho até a qualidade ser medida (pós-execução real)
+**Contexto.** A primeira execução real (11/12/2026) mostrou: encanamento ok; respostas numéricas ancoradas corretas; **resumos e insights fracos** (cópia do exemplo do prompt, generalização, invenção); timeout em texto de ~10 mil caracteres; falso positivo e falsos negativos na verificação (`Evidencias_IA.md`).
+**Decisão.** (1) Manter a IA local (0,5 B) como padrão, mas documentar que **resumos e insights são rascunhos a revisar**; usar com confiança só respostas numéricas ancoradas. (2) Não afirmar "fidelidade" como "correção" em nenhum documento. (3) Priorizar experimentos, nesta ordem: prompt local sem o exemplo fictício; `Qwen2.5-1.5B-Instruct`; confiança calculada + limiar de relevância no BM25; verificação sem falso positivo de numeração; instrumentação do relatório de evidências (avisos e saída bruta, tempos).
+**Consequências.** As melhorias de código acima **ainda não foram implementadas**; estão registradas como pendências. Se a qualidade do 1,5 B também não bastar, a recomendação é um provedor online opcional (ADR-016).
+
 ## Lições aprendidas
 1. **Schema drift** entre scraper e app derrubou o dashboard → loaders defensivos + teste de regressão.
 2. **Duas versões do mesmo arquivo** com caminhos diferentes causaram "dados não encontrados" → uma só versão e raiz detectada automaticamente.
@@ -164,3 +169,7 @@ Sem a IA local disponível, a página de resumos mostra as instruções do que f
 11. **Modelo pequeno exige prompt e leitor de saída diferentes:** o mesmo prompt/JSON de um LLM grande falharia com frequência; adaptar o formato (seções) e tolerar saídas "sujas" foi mais eficaz do que insistir em JSON.
 12. **Os testes com dados reais revelaram desperdício:** o título repetido no prompt das manchetes custava ~25% dos tokens; e o primeiro algoritmo de seleção extrativa "enchia" a sobra com frases irrelevantes.
 13. **Quem não consegue rodar o modelo deve entregar o roteiro e deixar explícito o que não foi medido** (qualidade, velocidade, memória do modelo real).
+14. **A execução real revelou o que os testes com dublês não podiam:** o modelo copiou o exemplo "fictício" do prompt; a verificação deu falso positivo (numeração) e deixou passar invenção textual.
+15. **Exemplos no prompt de um modelo pequeno são arriscados:** podem virar o conteúdo da resposta; o prompt mais simples foi mais fiel (n = 1).
+16. **Confiança declarada pelo modelo não é um sinal:** deve ser calculada a partir da recuperação e das citações.
+17. **Dados reais expõem problemas que a amostra escondia** (datas ausentes, rótulo "ESG" colado ao título, temas fora do assunto — `Coleta_Real_Noticias.md`).

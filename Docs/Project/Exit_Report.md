@@ -17,10 +17,10 @@ Código: 74 arquivos Python; **175 testes automatizados** (146 executados e apro
 | Conformidade da coleta (robots.txt) | ✅ Implementado | verificação antes de cada coleta; lógica testada com robots.txt de exemplo |
 | API documentada, com validação de entrada | ✅ Atingido | 22 operações, OpenAPI, envelope de erro único; testes de API escritos (executar com FastAPI instalado) |
 | Rastreabilidade dos dados para IA | ✅ Atingido | `doc_id`, fonte e URL em todo documento; data de coleta nunca vira data de publicação |
-| Qualidade dos dados | 🟡 12 de 13 verificações | falha: URLs das notícias da **amostra** apontam para a listagem; uma coleta real resolve |
-| **IA local, simples, que roda em qualquer hardware** | 🟡 Implementada; **não executada com o modelo real** | Qwen2.5-0.5B-Instruct em CPU/offline (~4 GB de RAM livres, estimativa); testada com motor simulado e módulos `torch`/`transformers` falsos. Medir com `verificar_ia_local.py` |
-| **Sumarização automática com LLM** | 🟡 Implementada (IA local; online opcional) | map-reduce, seleção extrativa p/ textos grandes, PDF, perguntas com citação, insights; fluxo validado **sobre os textos reais coletados** com motor simulado |
-| Qualidade do relatório por IA (sem números divergentes) | 🟡 Mecanismo pronto; medição pendente | verificação automática de números e citações em toda saída; um modelo de 0,5 B pode errar mais: **medir** |
+| Qualidade dos dados | 🟡 Parcial | Coleta real (40 manchetes): URLs ✅ (achado da amostra resolvido); **100% sem data de publicação**; 4 títulos com o rótulo "ESG" colado — `Docs/Data_Report/Coleta_Real_Noticias.md`. Regenerar o relatório completo com `gerar_relatorio_qualidade.py` |
+| **IA local, simples, que roda em qualquer hardware** | 🟡 **Executada na máquina do usuário (11/12/2026)** | Rodou em CPU/offline, mas **sem tempos nem memória registrados**; um texto de ~10 mil caracteres excedeu o limite de 240 s (ajustar `ESG_LOCAL_TIMEOUT`). Medir com `verificar_ia_local.py` |
+| **Sumarização automática com LLM** | 🟡 Executada; **qualidade insuficiente** em resumos e insights | 1 execução real (`Evidencias_IA.md`): o modelo copiou o exemplo do prompt, generalizou e inventou; bom em perguntas numéricas. Resumos e insights = rascunho a revisar |
+| Qualidade do relatório por IA (sem números divergentes) | 🟡 Medido em 1 execução | a verificação pegou 1 número inventado, mas deu falso positivo (numeração de lista) e **não detecta invenção textual**; "fidelidade ✅" ≠ correto |
 | Qualidade do sentimento em manchetes | ⏳ Pendente | exige rotular o gabarito (≥ 50 manchetes reais) |
 | Reduzir ≥ 80% do tempo de elaboração do relatório ESG | ⏳ **Não medido** | sem cronometragem com usuários; em CPU a IA local leva de dezenas de segundos a minutos por resumo (estimativa) |
 | Dashboard simples e profundo | ✅ Entregue | 11 páginas em 4 seções; erros com ação sugerida; alternativa sem IA quando o modelo falta. Sem teste de usabilidade com usuários |
@@ -39,6 +39,8 @@ Legenda: ✅ atingido · 🟡 parcial · ⏳ pendente.
 | Registro de decisões (ADR-001 a 031) e lições | `Docs/Project/Decision_Log.md` | final |
 | Documentação da API | `Docs/API/API_Documentation.md` | final |
 | Apresentação da solução | `Docs/Presentations/Apresentacao_Solucao_Final.docx` | atualizada (IA local) |
+| Evidências da IA (execução real + análise) | `Docs/Project/Evidencias_IA.md` | gerado em 11/12/2026 |
+| Coleta real de notícias | `Docs/Data_Report/Coleta_Real_Noticias.md` | novo |
 | Exit Report | este documento | final |
 
 ## 4. Como o cliente pode aceitar a solução em ~20 minutos (checklist)
@@ -53,14 +55,15 @@ Legenda: ✅ atingido · 🟡 parcial · ⏳ pendente.
 
 ## 5. Limitações e riscos que permanecem
 - **Dados de emissão sintéticos** e fatores de emissão de referência (sem consulta real à Climatiq API). Conclusões numéricas são ilustrativas.
-- **Nenhuma inferência com o modelo real (local ou online) foi executada** no ambiente de desenvolvimento (sem internet/bibliotecas). Testes com componentes simulados; a primeira execução real pode exigir ajustes e mostrará a **qualidade, a velocidade e a memória reais**.
-- **Qualidade do modelo pequeno:** um modelo de 0,5 B parâmetros resume e responde pior que um LLM grande (omite detalhes, pode desobedecer ao formato). A verificação de fidelidade cobre números e citações, não afirmações qualitativas: **revisão humana obrigatória**.
+- **A IA local foi executada de verdade uma vez (11/12/2026)** pelo usuário; o ambiente de desenvolvimento nunca rodou o modelo. Resultado: pipeline ok, **qualidade insuficiente em resumos e insights** e um timeout em texto de ~10 mil caracteres (`Evidencias_IA.md`). Velocidade e memória ainda não medidas.
+- **Qualidade do modelo pequeno (confirmada):** o modelo de 0,5 B copiou o exemplo do prompt, generalizou e inventou atribuições, e declarou confiança "alta" numa resposta irrelevante. A verificação cobre números e citações, **não** afirmações qualitativas: **revisão humana obrigatória**; usar com confiança só respostas numéricas ancoradas.
 - **Velocidade:** em CPU, dezenas de segundos a minutos por geração; relatórios longos usam lotes e seleção extrativa (perda de detalhe).
 - API sem autenticação (uso local). Se um provedor online for usado, os textos saem do ambiente.
 - Corpus pequeno e de fonte única; sentimento e resumos refletem esse recorte. Previsão com 24 meses (2 ciclos sazonais) e dados sintéticos.
 
 ## 6. Recomendações de continuidade
-1. Rodar `verificar_ia_local.py --completo` e `gerar_evidencias_ia.py --comparar-prompts`; registrar a avaliação humana; se a qualidade não bastar, testar `ESG_LOCAL_MODEL=Qwen/Qwen2.5-1.5B-Instruct` ou um provedor online opcional.
+1. Aplicar as ações de `Evidencias_IA.md` (seção 4): prompt local **sem o exemplo fictício**; `ESG_LOCAL_MODEL=Qwen/Qwen2.5-1.5B-Instruct`; `ESG_LOCAL_TIMEOUT=600`; confiança calculada (não declarada); limiar de relevância no BM25; ignorar numeração de listas na verificação; registrar tempos. Repetir `gerar_evidencias_ia.py --comparar-prompts` e a avaliação humana.
+1b. Corrigir o coletor de notícias: ler a data de publicação e remover o rótulo "ESG" colado ao título.
 2. Rodar com **dados reais** da empresa (POST /emissoes / upload) e repetir backtest e qualidade.
 3. Rotular o gabarito de sentimento (≥ 50) e medir; só então usar os resultados em decisões.
 4. Integrar a Climatiq API (fatores com versão) e ampliar fontes de notícias.
@@ -77,3 +80,6 @@ Legenda: ✅ atingido · 🟡 parcial · ⏳ pendente.
 8. **Testar com dublês** (HTTP, LLM, pipeline, módulos) torna possível validar erros, timeouts e limites sem rede, modelo nem custo.
 9. **Reaproveitar um modelo só vale se ele faz a tarefa:** o classificador de sentimento não gera texto.
 10. **Modelo pequeno pede prompt e leitor de saída próprios** (seções tolerantes em vez de JSON estrito), e a degradação deve ser elegante (aviso e alternativa sem IA).
+11. **Uma execução real vale mais que mil testes simulados:** ela revelou a cópia do exemplo do prompt, o falso positivo da verificação e o timeout — nada disso apareceu com o motor simulado.
+12. **"Verificado" não é "correto":** o selo de fidelidade só cobre números e citações; é preciso dizer isso na interface e na documentação.
+13. **Dados reais trazem problemas novos** (datas ausentes, rótulos colados, temas fora do assunto) que a amostra antiga escondia.

@@ -242,7 +242,8 @@ Em todas as rotas: `provedor` (`local`|`openai`|`anthropic`) é opcional (padrã
 - **Capacidade:** a IA local recebe até **6.000 caracteres por geração** (`ESG_LOCAL_MAX_CHARS_LOTE`); textos maiores usam *map-reduce* em até 6 lotes; acima disso, o texto é antes reduzido às frases mais representativas (a resposta traz um `avisos` explicando).
 - **Formato:** o modelo pequeno responde em **seções** ("RESUMO: …") e o servidor converte para o **mesmo JSON de resposta**; o campo `versao_prompt` indica o perfil (`sumario_v2-secoes`). Se o modelo desobedecer ao formato, a resposta vem assim mesmo, com um aviso em `avisos`.
 - **Sem teto de chamadas por hora** (não há custo por uso); a fila é limitada (429 `MODELO_OCUPADO`).
-- **Qualidade:** menor que a dos LLMs grandes. A conferência automática de números e citações (`fidelidade`) continua valendo; **revise** a saída.
+- **Qualidade:** menor que a dos LLMs grandes. Em execução real (11/12/2026), o modelo respondeu bem a perguntas numéricas, mas **resumiu e gerou insights mal** (copiou o exemplo do prompt, generalizou, inventou). A conferência automática (`fidelidade`) cobre **números e citações**, não afirmações qualitativas: "fidelidade ✅" **não significa correto**; **revise** a saída.
+- **Tempo:** na mesma execução, um texto de ~10 mil caracteres excedeu o limite de 240 s (`IA_TEMPO_LIMITE`); aumente `ESG_LOCAL_TIMEOUT` (ex.: 600).
 
 ## POST /sumarizar
 Corpo: `{"texto": "...", "objetivo": "...", "nivel": "executivo|detalhado", "titulo": "...", "versao_prompt": "sumario_v2|sumario_v1"}` — só `texto` é obrigatório (50 a 60.000 caracteres por padrão).

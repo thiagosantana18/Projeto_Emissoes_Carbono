@@ -1,5 +1,14 @@
 # Changelog
 
+## Documentação — resultados da primeira execução real (11/12/2026)
+**Adicionado**
+- `Docs/Project/Evidencias_IA.md`: saídas **reais** da IA local (Qwen2.5-0.5B-Instruct, CPU) geradas pelo usuário, com análise (o que funcionou, o que falhou, causas prováveis e próximos passos).
+- `Docs/Data_Report/Coleta_Real_Noticias.md`: coleta real de 40 manchetes (12/11/2026), com verificações de qualidade, achados e linha de base extrativa.
+- ADR-032 e lições 14–17; Prompt_Engineering seção 9; LLM_Model_Selection seção 10.8.
+**Alterado (documentação)**
+- Model_Report, Exit_Report, LLM_Readiness, README, Project Charter, Data Summary Report e Apresentação: o status "não executado com o modelo real" foi substituído pelos resultados observados (pipeline ok; resumos e insights do 0,5 B abaixo do aceitável; respostas numéricas corretas; timeout em texto de ~10 mil caracteres); apresentação, itens 4.1 e 4.5 reescritos com os dados e as saídas reais.
+**Não alterado (pendente):** nenhum código foi modificado. As melhorias sugeridas (prompt sem exemplo, confiança calculada, limiar no BM25, verificação sem falso positivo, instrumentação das evidências, correção do coletor) estão listadas em `Evidencias_IA.md` (seção 4).
+
 ## Etapa 6 — Troca da IA online por IA local
 **Adicionado**
 - **IA local (padrão):** provedor `local` com o modelo `Qwen/Qwen2.5-0.5B-Instruct` (Transformers + PyTorch, CPU, offline, sem chave): `Code/esg_core/ia/local.py` (`MotorHF`, `MotorLocal`, `ClienteLocal`).

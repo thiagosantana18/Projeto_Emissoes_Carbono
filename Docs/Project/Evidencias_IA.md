@@ -1,4 +1,4 @@
-# Evidências de uso da IA online
+# Evidências de uso da IA (local) — execução real de 11/12/2026
 
 > Gerado automaticamente em 2026-12-11 16:56:24 por `Scripts/gerar_evidencias_ia.py`, com saídas **reais** do modelo (`local`) sobre os dados do projeto. Revise antes de usar em decisões: a IA pode errar.
 
@@ -142,3 +142,48 @@ Fidelidade: ⚠️ REVISAR — números fora das fontes: ['12']; citações inv�
 |---|---|---|---|---|---|---|---|
 | sumario_v1 | não (texto livre) | 0 | 0 | 0 | 9 | 4 | 414/380 |
 | sumario_v2-secoes | não (texto livre) | 0 | 0 | 0 | 5 | 1 | 1213/416 |
+
+---
+
+# Análise das evidências (revisão manual)
+
+> Tudo acima desta linha é a saída **original** do `Scripts/gerar_evidencias_ia.py`, executado pelo usuário em 11/12/2026 (16:56) com a IA local `Qwen/Qwen2.5-0.5B-Instruct` em CPU (título ajustado manualmente: o gerador ainda diz "IA online").
+> A análise abaixo é da equipe. **É uma única execução** (decodificação gulosa: as duas gerações do prompt v2 saíram idênticas, o que confirma o determinismo, mas não mede variação entre textos). O relatório não registra tempos nem os `avisos` do leitor de seções.
+
+## 1. Resultado por item
+| # | Item | Resultado | Avaliação |
+|---|---|---|---|
+| 1 | Resumo das 15 manchetes (prompt v2, formato por seções) | Texto corrido que **começa com o exemplo fictício do prompt** ("A empresa fictícia Alfa reduziu 12% nas emissões após renovar sua frota") e segue com frases genéricas ("destaca a importância de investir em…"); atribui ao laboratório do Boticário "tecnologias de marketing e publicidade" | ❌ **Reprovado.** Cópia do exemplo, generalização vazia e invenção. A verificação **acertou** ao sinalizar o número `12` |
+| 2 | Resumo do texto dos ODS (10.663 caracteres) | `IA_TEMPO_LIMITE`: a IA local não terminou em 240 s | ❌ **Não gerado.** Exige mais tempo/menos texto por geração (ver recomendações) |
+| 3 | Pergunta: atividade que mais contribui e quanto | "O diesel (frota) representa 57,6% da emissão total… com 394.940,64 kgCO2e" | ✅ **Correta**, com os números exatos do contexto. Não citou a fonte (`fontes: —`) |
+| 4 | Pergunta: o que as notícias dizem sobre neutralidade climática | Texto genérico sobre neutralidade climática, sem fontes | ❌ **Sem base nas manchetes** (resposta de "conhecimento geral" do modelo). O selo "Fidelidade ✅" é **enganoso**: não há números nem citações para verificar |
+| 5 | Pergunta: o que a meta 13.2 do ODS 13 propõe | Resposta sobre a história dos ODM/ODS, **com confiança "alta"** | ❌ **Não responde à pergunta.** Provavelmente o texto coletado não traz a meta 13.2 e o certo seria "os documentos não permitem responder"; o modelo não se absteve e declarou confiança alta |
+| 6 | Pergunta de controle (receita de bolo de cenoura) | "Os documentos disponíveis não permitem responder" **sem chamar o modelo** | ✅ **Correto** (guarda por recuperação) |
+| 7 | Insights sobre as emissões | Destaques com números **corretos** (685.997,19 kgCO2e; 57,6%; 25,2%; 11,6%; 5,6%); "riscos" são linhas de emissão mensal (não são riscos); recomendações genéricas ("Ação 1…") sem justificativa; sobras de markdown (`**`, `### Observações:`) viraram itens | 🟡 **Parcial.** Bom em copiar números; fraco em raciocinar. Usou 700 tokens (o teto), provável corte |
+| 8 | Prompt v1 (instrução mínima, texto livre) | Lista as 13 primeiras manchetes quase como estão; **inventou** "(Exame Nacional de Saúde)" ao descrever a primeira | 🟡 **Mais fiel que o v2, mas não confiável.** A verificação acusou `10, 11, 12, 13` — são a **numeração da lista** (falso positivo) — e **não** pegou a invenção textual |
+| 9 | Prompt v2 (formato por seções) | Mesmo texto do item 1 | ❌ Ver item 1. Consumiu ~3× mais tokens de entrada que o v1 (1.213 × 414) |
+
+## 2. O que a execução mostra
+**Funciona:** o encanamento ponta a ponta (carga do modelo, geração, cache, verificação, relatório) na máquina do usuário; a guarda "sem base, não chama o modelo"; respostas **numéricas** ancoradas em contexto estruturado (itens 3 e 7); e a detecção de um número inventado (item 1).
+**Não funciona com este modelo (0,5 B):** resumir (itens 1 e 8), seguir o formato por seções quando há exemplo longo (item 1/9), gerar riscos e recomendações úteis (item 7), e **abster-se** quando o trecho recuperado não responde (item 5).
+**Os controles automáticos têm limites claros:**
+1. **Falso negativo:** a verificação só confere **números e ids citados**; não detecta invenção textual ("Exame Nacional de Saúde", "marketing e publicidade") nem resposta genérica sem fonte. "Fidelidade ✅" **não significa "correto"**.
+2. **Falso positivo:** numeração de listas (`10.`, `11.`…) é lida como "número inventado".
+3. **Confiança do modelo não é confiável:** ele declarou "alta" numa resposta irrelevante (item 5).
+4. **Recuperação sem limiar:** o BM25 devolve qualquer documento com ao menos um termo em comum; por isso a pergunta do item 5 chegou ao modelo.
+
+## 3. Causas prováveis (hipóteses — ainda não testadas)
+- **Exemplo fictício no prompt (perfil local):** o modelo o copiou apesar de a instrução proibir. Em modelos muito pequenos, exemplos longos costumam ser imitados em vez de usados como molde.
+- **Instruções e formato demais para 0,5 B:** o v1, mais simples, foi mais fiel.
+- **Capacidade do modelo:** resumir e inferir exige mais do que 0,5 B parâmetros entrega.
+- **Tempo:** um texto de ~10 mil caracteres vira ao menos 2 lotes + 1 redução; a geração com ~2,3 mil tokens de entrada e até 700 de saída passou de 240 s, enquanto a dos insights (1.479 de entrada, 700 de saída) coube no limite. Isso sugere uma velocidade da ordem de poucos tokens por segundo nessa máquina (**inferência indireta**; os tempos não foram registrados).
+
+## 4. Próximos passos recomendados (nada abaixo foi implementado ainda)
+1. **Prompt local sem o exemplo fictício** (ou com um exemplo abstrato, sem entidades nem números) e repetir `--comparar-prompts`.
+2. **Trocar para `Qwen/Qwen2.5-1.5B-Instruct`** (`ESG_LOCAL_MODEL`) e repetir a mesma execução — é a alavanca de qualidade mais direta.
+3. **Aumentar o limite de tempo** (`ESG_LOCAL_TIMEOUT=600`) e/ou reduzir `ESG_LOCAL_MAX_NEW_TOKENS` e `ESG_LOCAL_MAX_CHARS_LOTE`; registrar tempos no relatório de evidências.
+4. **Confiança calculada, não declarada:** derivar da relevância da recuperação e da existência de citações; alertar "resposta sem fonte citada"; adicionar limiar mínimo de relevância no BM25.
+5. **Verificação:** ignorar numeração de listas; manter o aviso de que ela não cobre afirmações qualitativas.
+6. **Insights:** limitar o modelo pequeno ao que ele faz bem (destaques com números do contexto) e produzir riscos/recomendações por regras (ex.: Pareto das fontes) ou com um modelo maior/online; remover marcadores markdown no leitor.
+7. **Relatório de evidências:** exibir os `avisos` e guardar a saída bruta do modelo, para distinguir "formato desobedecido" de "formato obedecido com conteúdo pobre".
+8. Enquanto isso, tratar **resumos e insights da IA local como rascunho a revisar**, e usar com confiança apenas as respostas numéricas ancoradas.

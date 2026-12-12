@@ -3,9 +3,8 @@
 Como o projeto usa LLMs — por padrão uma **IA local** (Qwen2.5-0.5B-Instruct), com OpenAI/Anthropic opcionais — para **sumarizar**, **responder perguntas** e **gerar insights**, e por que cada decisão de prompt foi tomada.
 Código: `Code/esg_core/ia/prompts.py` (prompts), `sumarizacao.py` / `qa.py` / `insights.py` (uso), `fidelidade.py` (verificação).
 
-> **Estado da validação:** os prompts, o leitor de saídas e os guardrails estão implementados e **testados com LLMs simulados** (JSONs e seções roteirizados, respostas malformadas, números inventados, tentativas de injeção) e sobre os
-> **textos reais coletados** do projeto. **Ainda não foram medidos com o modelo real** neste ambiente (sem internet/torch): o protocolo da seção 6 (`verificar_ia_local.py` e `gerar_evidencias_ia.py --comparar-prompts`)
-> faz essa medição na sua máquina e grava o resultado em `Docs/Project/Evidencias_IA.md`.
+> **Estado da validação:** os prompts, o leitor de saídas e os guardrails foram testados com LLMs simulados e sobre os textos reais coletados, **e a IA local foi executada de verdade uma vez (11/12/2026)** — resultados e análise na **seção 9** e em `Docs/Project/Evidencias_IA.md`.
+> Resumo: o pipeline funciona e as respostas numéricas ancoradas saíram corretas, mas **resumos e insights do modelo de 0,5 B ficaram abaixo do aceitável** (o modelo copiou o exemplo fictício do prompt local). O protocolo da seção 6 continua valendo para repetir a medição.
 
 ## 1. O problema que o prompt resolve
 O gestor de uma PME precisa decidir sobre emissões, mas não tem tempo de ler relatórios, notícias e metas dos ODS. Um LLM resume bem — **e também inventa números com segurança**.
@@ -148,3 +147,39 @@ Tamanho dos prompts reais do projeto (sistema + usuário): **3.844 caracteres** 
 
 ## 8. Como evoluir
 Conjunto de referência (*golden set*) de 20–30 casos com resumo esperado; teste A/B de novas versões de prompt contra a `sumario_v2`; prompts em arquivos versionados fora do código; métricas de custo por tipo de tarefa.
+
+## 9. Resultados da primeira execução real (IA local, 11/12/2026)
+Execução de `Scripts/gerar_evidencias_ia.py --comparar-prompts` com `Qwen/Qwen2.5-0.5B-Instruct` em CPU, sobre as 15 primeiras manchetes da coleta real, o texto real dos ODS e os dados de emissão. Saídas completas e análise: `Docs/Project/Evidencias_IA.md`. **Uma execução; sem avaliação humana formal.**
+| Tarefa | Resultado observado | Avaliação |
+|---|---|---|
+| Resumo de 15 manchetes (prompt v2) | copiou o exemplo fictício do prompt ("empresa fictícia Alfa… 12%"), generalizou e inventou atribuições | ❌ reprovado (a verificação sinalizou o número `12`) |
+| Resumo de 15 manchetes (prompt v1, texto livre) | listou as manchetes quase como estão; inventou "(Exame Nacional de Saúde)" | 🟡 mais fiel que o v2; a verificação deu falso positivo na numeração da lista |
+| Resumo do texto dos ODS (10.663 caracteres) | `IA_TEMPO_LIMITE` após 240 s | ❌ não gerado |
+| Pergunta numérica (atividade que mais emite) | "diesel (frota) 57,6% … 394.940,64 kgCO2e" | ✅ correta, números exatos |
+| Pergunta sobre notícias (neutralidade climática) | resposta genérica, sem fontes | ❌ sem base nas manchetes (selo "fidelidade ✅" enganoso) |
+| Pergunta fora do que foi coletado (meta 13.2) | respondeu sobre ODM/ODS com confiança "alta" | ❌ deveria abster-se |
+| Pergunta de controle (bolo de cenoura) | recusou sem chamar o modelo | ✅ |
+| Insights sobre emissões | números dos destaques corretos; riscos = linhas de emissão mensal; recomendações genéricas; 700 tokens (teto) | 🟡 parcial |
+
+### 9.1 O que isso ensina sobre engenharia de prompts para modelos pequenos
+1. **O exemplo (few-shot) pode virar o conteúdo.** O prompt local trazia um exemplo "fictício" e a instrução de não reutilizá-lo; o modelo **começou o resumo copiando o exemplo** ("A empresa fictícia Alfa reduziu 12%…"). Em modelos pequenos, exemplos longos e concretos tendem a ser imitados. Hipótese a testar: exemplo abstrato (sem entidades nem números) ou nenhum exemplo.
+2. **Mais instrução não foi melhor.** O prompt v1 (instrução mínima, ~414 tokens) foi mais fiel que o v2 (~1.213 tokens). Com n = 1 é um indício, não uma regra — mas contraria a expectativa de que o prompt estruturado seria superior.
+3. **Formato por seções não foi garantia de estrutura:** o resultado do resumo veio sem pontos-chave, recomendações nem lacunas (o relatório não mostra se o leitor usou o modo de contingência — ver pendência no item 5).
+4. **Números copiados de contexto estruturado funcionam; síntese não.** As respostas corretas foram as que reproduziam números do contexto de emissões.
+5. **Pendência de instrumentação:** o relatório de evidências deve exibir os `avisos` e guardar a saída bruta do modelo.
+
+### 9.2 Limites dos controles em código (observados)
+| Controle | Acertou | Errou |
+|---|---|---|
+| Fidelidade numérica | sinalizou o `12` copiado do exemplo | falso positivo: numeração de lista (`10.`–`13.`); **não detecta invenção textual** ("Exame Nacional de Saúde", "marketing e publicidade") |
+| Citação por id | — | o modelo não citou fontes em nenhuma resposta; o sistema mostra "Fidelidade ✅" mesmo assim (enganoso) |
+| Guarda "sem base, não chama o modelo" | pergunta de controle recusada sem custo | só se aplica quando **nenhum** termo bate; a pergunta da meta 13.2 passou e o modelo respondeu com "confiança alta" |
+| Leitor tolerante de seções | evitou erro | deixou passar marcadores markdown e títulos (`**`, `### Observações:`) como itens |
+
+### 9.3 Próximos experimentos (por prioridade)
+1. Prompt local **sem o exemplo fictício** (ou abstrato) — repetir `--comparar-prompts`.
+2. **`Qwen/Qwen2.5-1.5B-Instruct`** com o mesmo roteiro.
+3. Confiança **calculada** (relevância da recuperação + existência de citação), alerta "resposta sem fonte citada" e **limiar de relevância** no BM25.
+4. Verificação: ignorar numeração de listas; limpar markdown no leitor; manter o aviso de que não cobre afirmações qualitativas.
+5. Insights: limitar o modelo pequeno a destaques com números do contexto; riscos/recomendações por regras (Pareto) ou modelo maior/online.
+6. Registrar tempos e `avisos`/saída bruta no relatório de evidências.

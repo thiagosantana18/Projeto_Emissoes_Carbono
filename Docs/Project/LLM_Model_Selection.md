@@ -136,5 +136,9 @@ uvicorn App.api.main:app --reload                 # a IA local é o padrão (ESG
 Formato por **seções** (e não JSON), prompts mais curtos, lotes de **6.000 caracteres** (acima disso, *map-reduce*; acima da capacidade total, seleção extrativa das frases mais representativas), decodificação **gulosa** (mesmo texto → mesmo resumo), limite de contexto e de tempo.
 Detalhes em `Prompt_Engineering.md` (seção 5.1) e `Decision_Log.md` (ADR-026 a 031).
 
-### 10.8 Fontes consultadas
+### 10.8 Observações da primeira execução real (11/12/2026)
+O modelo **rodou na máquina do usuário** (CPU, offline), o que confirma o critério "simples e local". A qualidade, porém, **ficou abaixo do esperado** em resumos e insights: copiou o exemplo do prompt, generalizou, inventou atribuições e declarou confiança "alta" numa resposta irrelevante; foi **bom** em respostas numéricas ancoradas em contexto estruturado (ex.: "diesel 57,6% = 394.940,64 kgCO2e"). Um texto de ~10 mil caracteres excedeu 240 s numa geração.
+A nota de **desempenho 2 de 5** da matriz (10.4) é mantida para respostas numéricas e **seria menor (1) para resumo e insights** — a matriz é julgamento, e a execução real confirmou o lado pessimista. Decisão: manter o 0,5 B como padrão "que roda em qualquer lugar", tratar resumos/insights como **rascunho** e **testar o `Qwen2.5-1.5B-Instruct`** com o mesmo roteiro (detalhes em `Prompt_Engineering.md`, seção 9, e `Evidencias_IA.md`).
+
+### 10.9 Fontes consultadas
 https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct · https://huggingface.co/csebuetnlp/mT5_multilingual_XLSum · (matriz e estimativas: julgamento da equipe, marcadas como tal)

@@ -38,7 +38,7 @@ python Scripts/gerar_evidencias_ia.py --comparar-prompts    # saídas reais → 
 ```
 Sem isso o sistema segue funcionando: as rotas de IA respondem **503** com a instrução do que falta e a página *Resumos com IA* mostra um **resumo extrativo** (sem modelo) como alternativa.
 **Hardware:** ~4 GB de RAM livres e sem GPU bastam (estimativa; `ESG_LOCAL_DTYPE=bfloat16` usa metade da memória). **Velocidade:** em CPU, de dezenas de segundos a alguns minutos por resumo.
-**Qualidade:** um modelo de 0,5 B parâmetros resume pior que um LLM grande — revise sempre; para mais qualidade use `ESG_LOCAL_MODEL=Qwen/Qwen2.5-1.5B-Instruct` ou um provedor online. Detalhes: `Docs/Project/LLM_Model_Selection.md` (seção 10).
+**Qualidade (observada em execução real, 11/12/2026):** o modelo de 0,5 B acerta **perguntas numéricas** ancoradas nos dados, mas **resume e gera insights mal** (copiou o exemplo do prompt, generalizou, inventou) — trate esses resultados como **rascunho** e revise sempre. Para mais qualidade use `ESG_LOCAL_MODEL=Qwen/Qwen2.5-1.5B-Instruct` ou um provedor online. Texto grande pode estourar o limite: `ESG_LOCAL_TIMEOUT=600`. Detalhes: `Docs/Project/Evidencias_IA.md` e `Docs/Project/LLM_Model_Selection.md` (seção 10).
 
 ### IA online (OPCIONAL) — se você preferir OpenAI ou Anthropic
 ```bash
@@ -96,7 +96,7 @@ Docs/Project|Data_Report|Model_Report|API|Presentations/     Scripts/     tests/
 python -m unittest discover -s tests -v      # ou: pytest
 pip install -r requirements-dev.txt           # inclui FastAPI + httpx: habilita os testes de API (29 pulados sem isso)
 ```
-**175 testes** (146 executam sem FastAPI). Os testes usam **dublês** (modelo, HTTP e módulos `torch`/`transformers` simulados) e o fluxo da IA local roda sobre os **textos reais coletados**: nenhum modelo real foi executado no desenvolvimento.
+**175 testes** (146 executam sem FastAPI). Os testes usam **dublês** (modelo, HTTP e módulos `torch`/`transformers` simulados) e o fluxo da IA local roda sobre os **textos reais coletados**: nenhum modelo real foi executado no desenvolvimento (a primeira execução real foi feita pelo usuário em 11/12/2026: `Docs/Project/Evidencias_IA.md`).
 A validação real é feita por `verificar_ia_local.py` (IA local), `verificar_modelo.py` (sentimento) e, se usar online, `verificar_api_online.py`.
 
 ## Documentação (TDSP)
@@ -105,9 +105,12 @@ A validação real é feita por `verificar_ia_local.py` (IA local), `verificar_m
 
 ## Status
 - [x] Ciclo completo · **IA local (Qwen2.5-0.5B-Instruct) integrada à API e ao dashboard** · previsão com backtest · sentimento local · LLM online opcional
+- [x] **Primeira execução real feita (11/12/2026):** `Docs/Project/Evidencias_IA.md` · coleta real de 40 manchetes: `Docs/Data_Report/Coleta_Real_Noticias.md`
+- [ ] **Melhorar a qualidade da IA local** (prompt sem exemplo fictício, modelo 1,5 B, confiança calculada, limiar no BM25), **registrar tempos e memória** e preencher a avaliação humana
+- [ ] **Corrigir o coletor de notícias:** data de publicação ausente em 100% das manchetes e rótulo "ESG" colado a 4 títulos
 - [ ] **Medir o sentimento**: rotular o gabarito (≥ 50 manchetes reais) · rodar com **dados reais** da empresa · integrar a Climatiq API
 
 ## Avisos
-- Textos de notícias e ODS são **reais** (scraping). Fatores de emissão: valores de referência fixos.
+- Dados de atividade/emissão **sintéticos** (demonstração); textos de notícias e ODS são **reais** (scraping). Fatores de emissão: valores de referência fixos.
 - Resumos e respostas de IA devem ser **revisados por uma pessoa** antes de apoiar decisões; o modelo local é pequeno e pode errar mais que um LLM grande.
 - API **sem autenticação**: uso local.
